@@ -1836,6 +1836,7 @@ fn describe(field: Field, bounds: &'static str) -> (&'static str, &'static str, 
     use Field::*;
     match field {
         Comment => ("", "comment", None),
+        Operation => ("CSG", "operation", None),
         Position(a) => ("Transform", "position", Some(a)),
         Rotation(a) => ("Transform", "rotation°", Some(a)),
         Scale(a) => ("Transform", "scale", Some(a)),

@@ -4,7 +4,7 @@
 use crate::tree::{Node, shape_at};
 use crate::trs::Trs;
 use rtc_rust::scene::{
-    Antialias, CameraDescription, FocalBlur, LightDescription, MaterialDescription,
+    Antialias, CameraDescription, CsgOp, FocalBlur, LightDescription, MaterialDescription,
     SceneDescription, ShapeDescription, ShapeKind,
 };
 use std::mem::discriminant;
@@ -13,6 +13,8 @@ use std::mem::discriminant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Comment,
+    /// A CSG's operation: union, intersection or difference.
+    Operation,
     Position(usize),
     Rotation(usize),
     Scale(usize),
@@ -65,18 +67,10 @@ pub fn fields(desc: &SceneDescription, node: &Node) -> Vec<(Field, String)> {
                 None => (Field::Comment, String::new()),
                 Some(serde_json::Value::String(s)) => (Field::Comment, s.clone()),
                 // Not text: no box, so it is never overwritten.
-                Some(_) => {
-                    return if editable(shape) {
-                        shape_fields(shape)
-                    } else {
-                        vec![]
-                    };
-                }
+                Some(_) => return own_fields(shape),
             };
             let mut out = vec![comment];
-            if editable(shape) {
-                out.extend(shape_fields(shape));
-            }
+            out.extend(own_fields(shape));
             out
         }
         Node::Light(i) => match light_at(desc, *i) {
@@ -147,9 +141,49 @@ fn degrees(radians: f64) -> f64 {
     (radians.to_degrees() * 1e6).round() / 1e6
 }
 
-fn shape_fields(shape: &ShapeDescription) -> Vec<(Field, String)> {
+/// A shape's boxes after its comment: a plain shape's transform, bounds and
+/// material; a group's, CSG's or OBJ file's transform, a CSG's operation
+/// first.
+fn own_fields(shape: &ShapeDescription) -> Vec<(Field, String)> {
+    if editable(shape) {
+        return shape_fields(shape);
+    }
     let mut out = vec![];
-    if let Some(t) = Trs::from_ops(&shape.transform) {
+    if let ShapeKind::Csg { operation, .. } = &shape.shape {
+        out.push((Field::Operation, operation_name(*operation).into()));
+    }
+    if transformable(shape) {
+        out.extend(trs_fields(&shape.transform));
+    }
+    out
+}
+
+fn operation_name(op: CsgOp) -> &'static str {
+    match op {
+        CsgOp::Union => "union",
+        CsgOp::Intersection => "intersection",
+        CsgOp::Difference => "difference",
+    }
+}
+
+/// The operation a box's text names: the word or its first letter, in any
+/// case, spaces around ignored.
+fn parse_operation(text: &str) -> Result<CsgOp, String> {
+    match text.trim().to_lowercase().as_str() {
+        "u" | "union" => Ok(CsgOp::Union),
+        "i" | "intersection" => Ok(CsgOp::Intersection),
+        "d" | "difference" => Ok(CsgOp::Difference),
+        _ => Err(format!(
+            "not union, intersection or difference: {}",
+            text.trim()
+        )),
+    }
+}
+
+/// Position, rotation and scale boxes, when the transform fits them.
+fn trs_fields(transform: &[rtc_rust::scene::TransformOp]) -> Vec<(Field, String)> {
+    let mut out = vec![];
+    if let Some(t) = Trs::from_ops(transform) {
         for a in 0..3 {
             out.push((Field::Position(a), number(t.translate[a])));
         }
@@ -160,6 +194,11 @@ fn shape_fields(shape: &ShapeDescription) -> Vec<(Field, String)> {
             out.push((Field::Scale(a), number(t.scale[a])));
         }
     }
+    out
+}
+
+fn shape_fields(shape: &ShapeDescription) -> Vec<(Field, String)> {
+    let mut out = trs_fields(&shape.transform);
     if let ShapeKind::Cylinder { min, max, .. } | ShapeKind::Cone { min, max, .. } = &shape.shape {
         out.push((Field::Min, optional(*min)));
         out.push((Field::Max, optional(*max)));
@@ -191,12 +230,33 @@ pub fn set(
         shape.comment = (!text.trim().is_empty()).then(|| text.into());
         return Ok(());
     }
+    if let Field::Operation = field {
+        let Node::Shape(path) = node else {
+            return Err(no_such(field));
+        };
+        let Some(ShapeDescription {
+            shape: ShapeKind::Csg { operation, .. },
+            ..
+        }) = shape_at_mut(desc, path)
+        else {
+            return Err(no_such(field));
+        };
+        *operation = parse_operation(text)?;
+        return Ok(());
+    }
     let value = parse(text)?;
     match node {
         Node::Shape(path) => {
             let shape = shape_at_mut(desc, path)
-                .filter(|s| editable(s))
+                .filter(|s| editable(s) || transformable(s))
                 .ok_or("this item can't be edited")?;
+            let trs = matches!(
+                field,
+                Field::Position(_) | Field::Rotation(_) | Field::Scale(_)
+            );
+            if !editable(shape) && !trs {
+                return Err(no_such(field));
+            }
             set_shape(shape, field, value)
         }
         Node::Light(i) => {
@@ -440,6 +500,15 @@ fn material_value(m: &mut MaterialDescription, field: Field) -> &mut Option<f64>
     }
 }
 
+/// A group, CSG or OBJ file: only its transform (and a CSG's operation)
+/// has boxes; its material is ignored by the loader.
+fn transformable(shape: &ShapeDescription) -> bool {
+    matches!(
+        shape.shape,
+        ShapeKind::Group { .. } | ShapeKind::Csg { .. } | ShapeKind::Obj { .. }
+    )
+}
+
 fn editable(shape: &ShapeDescription) -> bool {
     matches!(
         shape.shape,
@@ -528,7 +597,7 @@ fn shape_at_mut<'a>(
 mod tests {
     use super::*;
     use Field::*;
-    use rtc_rust::scene::{FocalBlur, TransformOp};
+    use rtc_rust::scene::{CsgOp, FocalBlur, TransformOp};
     use serde_json::json;
     use std::f64::consts::FRAC_PI_2;
     use std::path::Path;
@@ -1112,14 +1181,101 @@ mod tests {
         assert_eq!(fields(&desc, &shape(1))[0], (Comment, String::new()));
     }
 
+    fn container_scene() -> SceneDescription {
+        let v = json!({
+            "camera": {"width": 10, "height": 5, "field_of_view": 1.0,
+                       "from": [0, 0, -5], "to": [0, 0, 0], "up": [0, 1, 0]},
+            "light": {"type": "point", "position": [0, 0, -5], "intensity": [1, 1, 1]},
+            "shapes": [
+                {"type": "group", "transform": [{"translate": [1, 2, 3]}],
+                 "children": [{"type": "cube"}]},
+                {"type": "csg", "operation": "union", "transform": [{"translate": [0, 1, 0]}],
+                 "left": {"type": "cube"}, "right": {"type": "sphere"}},
+                {"type": "obj", "file": "x.obj"},
+                {"type": "group", "transform": [{"shear": [1, 0, 0, 0, 0, 0]}],
+                 "children": [{"type": "cube"}]}
+            ]
+        });
+        SceneDescription::from_json(&v.to_string()).unwrap()
+    }
+
+    fn trs_boxes(p: [&str; 3]) -> Vec<(Field, String)> {
+        let mut v: Vec<_> = (0..3).map(|a| (Position(a), p[a].to_string())).collect();
+        v.extend((0..3).map(|a| (Rotation(a), "0".to_string())));
+        v.extend((0..3).map(|a| (Scale(a), "1".to_string())));
+        v
+    }
+
+    fn operation_of(d: &SceneDescription, i: usize) -> Option<CsgOp> {
+        match d.shapes[i].shape {
+            ShapeKind::Csg { operation, .. } => Some(operation),
+            _ => None,
+        }
+    }
+
     #[test]
-    fn a_group_and_a_csg_list_only_a_comment_box() {
-        let desc = commented_scene();
+    fn a_group_lists_comment_and_transform() {
+        let mut want = vec![(Comment, String::new())];
+        want.extend(trs_boxes(["1", "2", "3"]));
+        assert_eq!(fields(&container_scene(), &shape(0)), want);
+    }
+
+    #[test]
+    fn a_csg_lists_comment_operation_and_transform() {
+        let mut want = vec![(Comment, String::new()), (Operation, "union".to_string())];
+        want.extend(trs_boxes(["0", "1", "0"]));
+        assert_eq!(fields(&container_scene(), &shape(1)), want);
+    }
+
+    #[test]
+    fn an_obj_lists_comment_and_transform() {
+        let mut want = vec![(Comment, String::new())];
+        want.extend(trs_boxes(["0", "0", "0"]));
+        assert_eq!(fields(&container_scene(), &shape(2)), want);
+    }
+
+    #[test]
+    fn a_group_whose_transform_doesnt_fit_lists_only_its_comment() {
         assert_eq!(
-            fields(&desc, &shape(2)),
-            vec![(Comment, "stack".to_string())]
+            fields(&container_scene(), &shape(3)),
+            vec![(Comment, String::new())]
         );
-        assert_eq!(fields(&desc, &shape(3)), vec![(Comment, String::new())]);
+    }
+
+    #[test]
+    fn typing_an_operation_sets_it() {
+        let mut d = container_scene();
+        for (text, want) in [
+            ("intersection", CsgOp::Intersection),
+            ("Union", CsgOp::Union),
+            (" d ", CsgOp::Difference),
+            ("I", CsgOp::Intersection),
+        ] {
+            set(&mut d, &shape(1), Operation, text).unwrap();
+            assert_eq!(operation_of(&d, 1), Some(want), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_bad_operation_is_refused_and_kept() {
+        let mut d = container_scene();
+        for text in ["xor", "", "un"] {
+            assert!(set(&mut d, &shape(1), Operation, text).is_err(), "{text}");
+            assert_eq!(operation_of(&d, 1), Some(CsgOp::Union));
+        }
+        assert!(set(&mut d, &shape(0), Operation, "union").is_err());
+    }
+
+    #[test]
+    fn typing_a_group_position_moves_the_group() {
+        let mut d = container_scene();
+        set(&mut d, &shape(0), Position(0), "5").unwrap();
+        assert_eq!(
+            Trs::from_ops(&d.shapes[0].transform).unwrap().translate,
+            [5.0, 2.0, 3.0]
+        );
+        assert!(set(&mut d, &shape(0), Color(0), "0.5").is_err());
+        assert!(d.shapes[0].material.is_none());
     }
 
     #[test]
