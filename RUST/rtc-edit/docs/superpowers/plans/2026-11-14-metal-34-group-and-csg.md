@@ -253,6 +253,7 @@ git commit -m "ENHANCEMENT: groups, CSGs and OBJ files get transform boxes, a CS
 **Files:**
 - Modify: `rtc-edit/src/menu.rs` (`Command`, `ALL`, `id`, `label`, `key`, `menu_of`, `enabled`, `State`, `Menus::new`, tests)
 - Modify: `rtc-edit/src/main.rs` (`menu_state`, `Message`, `menu_message`, `key`, `handle`, the dropped-wait status clear, new `wrap_selected`)
+- Modify: `rtc-edit/src/help.rs` (the hand-written Tree keys)
 - Modify: `rtc-edit/README.md`
 
 **Interfaces:**
@@ -310,16 +311,30 @@ Expected: all pass (the help page's `every_menu_command_appears_once` covers the
 Run: `cargo test && cargo clippy --all-targets -- -D warnings`
 Expected: all pass; no warnings.
 
+- [ ] **Step 6b: Help page's Tree keys (`help.rs`, hand-written).** Test first, in `help.rs`'s tests:
+
+```rust
+#[test]
+fn the_tree_lists_the_wrap_keys() {
+    let tree = sections().into_iter().flat_map(|s| s.groups).find(|g| g.title == "Tree").unwrap();
+    let wrap = tree.entries.iter().find(|e| e.chips.first() == Some(&Chip::Key("w"))).unwrap();
+    assert_eq!(wrap.chips, [Chip::Key("w"), Chip::Word("then"), Chip::Key("g"), Chip::Key("c")]);
+    assert_eq!(wrap.text, "put the selected shape in a new group or CSG");
+}
+```
+
+Run `cargo test --lib help` (FAIL: no `w` entry), then add `entry(&[K("w"), W("then"), K("g"), K("c")], "put the selected shape in a new group or CSG")` after the `d d` entry; run again (PASS). Adapt field access (`groups`, `entries`, `chips`, `text`) to `help.rs`'s actual types.
+
 - [ ] **Step 7: README.** Milestone 34 done (`groups and CSGs: wrap a shape, edit their transform and operation`); Scene menu rows `Group` (`w g`: put the selected shape in a new group) and `Make CSG` (`w c`: make it the left side of a new difference with a sphere on the right); the tree keys line gains `w g` / `w c`; the boxes paragraph: groups, CSGs and OBJ files have position, rotation and scale; a CSG has `operation` (`union`, `intersection`, `difference`, or `u`, `i`, `d`).
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add src/menu.rs src/main.rs README.md
+git add src/menu.rs src/main.rs src/help.rs README.md
 git commit -m "ENHANCEMENT: w g / w c and Scene ▸ Group / Make CSG wrap the selected shape (milestone 34)"
 ```
 
 - [ ] **Step 9: Install for the eye check**
 
 Run: `cd .. && cargo xtask bundle --install`
-Expected: `installed …/Applications/RTC Edit.app`. Then hand the user the spec's five checks by eye.
+Expected: `installed …/Applications/RTC Edit.app`. Then hand the user the spec's five checks by eye, plus 6: Help ▸ RTC Edit Help lists Group and Make CSG under Scene and `w then g c` under Tree.
