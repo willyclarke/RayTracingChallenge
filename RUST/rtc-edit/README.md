@@ -172,7 +172,7 @@ read-only in the JSON below the boxes, and saved unchanged.
 
 Groups, CSGs and OBJ files get position, rotation and scale boxes, which move everything in
 them; a CSG also gets `operation`: `union`, `intersection` or `difference`, or just `u`, `i` or
-`d`. They get no material boxes, since a group's or CSG's material is ignored.
+`d`. They get no material boxes; a material written into a group or CSG by hand replaces the materials of every shape inside it when the scene loads.
 
 Every shape, groups, CSGs and OBJ files included, also gets a `comment` box above the other
 boxes. The tree row shows it as `<type> — <comment>`. An
@@ -244,7 +244,8 @@ shape's copy goes right after it (a group's after the group, a CSG side's after 
 light's at the end of the lights. The copy sits exactly where the original is, with the red of
 its color flipped, `1 − red`, so it is easy to tell apart: grey 0.8 becomes 0.2, and a shape
 with no color (white) turns cyan. Duplicating the copy gives the original color back. In a
-copied group or CSG every shape inside is flipped. A die's pips: make one pip, then `y y` and
+copied group or CSG every shape inside is flipped, or the group's or CSG's own material when
+it has one, since that one replaces theirs. A die's pips: make one pip, then `y y` and
 move each copy.
 
 ## Groups and CSG

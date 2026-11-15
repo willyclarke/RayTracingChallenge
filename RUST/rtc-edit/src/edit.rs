@@ -245,9 +245,16 @@ pub fn duplicate(desc: &mut SceneDescription, node: &Node) -> Result<Node, Strin
     }
 }
 
-/// Flip red on every shape in `shape`; a group's or CSG's own material is
-/// left alone (the loader ignores it).
+/// Flip red where it shows in `shape`: a group's or CSG's own material, if
+/// it has one, replaces every material inside it when the scene loads, so
+/// that one is flipped; otherwise every shape inside is.
 fn flip_all(shape: &mut ShapeDescription) {
+    if let (ShapeKind::Group { .. } | ShapeKind::Csg { .. }, Some(m)) =
+        (&shape.shape, &mut shape.material)
+    {
+        m.color = Some(flip_red(m.color.unwrap_or([1.0; 3])));
+        return;
+    }
     match &mut shape.shape {
         ShapeKind::Group { children } => children.iter_mut().for_each(flip_all),
         ShapeKind::Csg { left, right, .. } => {
@@ -887,6 +894,26 @@ mod tests {
         }
         assert!(shape_at(&d, &[3]).unwrap().material.is_none());
         assert!(shape_at(&d, &[3, 0]).unwrap().material.is_none());
+    }
+
+    #[test]
+    fn a_groups_own_material_is_the_one_flipped() {
+        let mut d = scene();
+        d.shapes[1].material = Some(MaterialDescription {
+            color: Some([1.0, 0.0, 0.0]),
+            ..Default::default()
+        });
+        duplicate(&mut d, &sh(&[1])).unwrap();
+        let color = |p: &[usize]| {
+            shape_at(&d, p)
+                .unwrap()
+                .material
+                .as_ref()
+                .and_then(|m| m.color)
+        };
+        assert_eq!(color(&[2]), Some([0.0, 0.0, 0.0]));
+        assert_eq!(color(&[2, 0]), None);
+        assert_eq!(color(&[2, 1]), None);
     }
 
     fn folds(nodes: &[Node]) -> HashSet<Node> {
