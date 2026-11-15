@@ -117,6 +117,10 @@ pub fn sections() -> Vec<Section> {
                     "add a sphere, cube, plane, cylinder, cone or light",
                 ),
                 entry(&[K("d"), K("d")], "delete the selected shape or light"),
+                entry(
+                    &[K("w"), W("then"), K("g"), K("c")],
+                    "put the selected shape in a new group or CSG",
+                ),
             ],
         ),
         group(
@@ -299,6 +303,30 @@ mod tests {
                 Key("Z")
             ]
         );
+    }
+
+    #[test]
+    fn the_tree_lists_the_wrap_keys() {
+        let tree = sections()
+            .into_iter()
+            .flat_map(|s| s.groups)
+            .find(|g| g.title == "Tree")
+            .unwrap();
+        let wrap = tree
+            .entries
+            .iter()
+            .find(|e| e.chips.first() == Some(&Chip::Key("w")))
+            .unwrap();
+        assert_eq!(
+            wrap.chips,
+            [
+                Chip::Key("w"),
+                Chip::Word("then"),
+                Chip::Key("g"),
+                Chip::Key("c")
+            ]
+        );
+        assert_eq!(wrap.text, "put the selected shape in a new group or CSG");
     }
 
     #[test]

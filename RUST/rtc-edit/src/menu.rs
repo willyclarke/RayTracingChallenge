@@ -2,7 +2,7 @@
 //! act.
 
 use crate::about;
-use crate::edit::Item;
+use crate::edit::{Item, Wrap};
 use crate::recent;
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{
@@ -12,6 +12,8 @@ use muda::{
 /// What a menu item asks the editor to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    /// Put the selected shape in a new group or CSG.
+    Wrap(Wrap),
     New,
     Open,
     Save,
@@ -40,7 +42,7 @@ const RECENT_IDS: [&str; recent::MAX] = [
 
 /// Every command with a fixed item, in menu order; Open Recent's entries and
 /// Clear Menu come and go with the list.
-pub const ALL: [Command; 19] = [
+pub const ALL: [Command; 21] = [
     Command::New,
     Command::Open,
     Command::Save,
@@ -54,6 +56,8 @@ pub const ALL: [Command; 19] = [
     Command::Add(Item::Cylinder),
     Command::Add(Item::Cone),
     Command::Add(Item::Light),
+    Command::Wrap(Wrap::Group),
+    Command::Wrap(Wrap::Csg),
     Command::Load,
     Command::StartViewer,
     Command::Follow,
@@ -78,6 +82,8 @@ pub fn id(command: Command) -> &'static str {
         Command::Add(Item::Cylinder) => "add-cylinder",
         Command::Add(Item::Cone) => "add-cone",
         Command::Add(Item::Light) => "add-light",
+        Command::Wrap(Wrap::Group) => "wrap-group",
+        Command::Wrap(Wrap::Csg) => "wrap-csg",
         Command::Load => "load",
         Command::StartViewer => "start-viewer",
         Command::Follow => "follow",
@@ -105,6 +111,8 @@ pub fn label(command: Command) -> &'static str {
         Command::Add(Item::Cylinder) => "Add Cylinder",
         Command::Add(Item::Cone) => "Add Cone",
         Command::Add(Item::Light) => "Add Light",
+        Command::Wrap(Wrap::Group) => "Group",
+        Command::Wrap(Wrap::Csg) => "Make CSG",
         Command::Load => "Load Edits",
         Command::StartViewer => "Start Viewer",
         Command::Follow => "Follow the Viewer",
@@ -135,6 +143,7 @@ pub fn key(command: Command) -> Option<(Modifiers, Code)> {
         // macOS keeps Cmd-? for its own Help-menu search, which finds this
         // item; a key of ours would never arrive.
         Command::Add(_)
+        | Command::Wrap(_)
         | Command::Follow
         | Command::Help
         | Command::ReportIssue
@@ -153,7 +162,7 @@ pub fn menu_of(command: Command) -> &'static str {
         | Command::OpenRecent(_)
         | Command::ClearRecent => "File",
         Command::Undo | Command::Redo | Command::Delete => "Edit",
-        Command::Add(_) => "Scene",
+        Command::Add(_) | Command::Wrap(_) => "Scene",
         Command::Load | Command::StartViewer | Command::Follow | Command::Keep => "Viewer",
         Command::Help | Command::ReportIssue => "Help",
     }
@@ -179,6 +188,8 @@ pub struct State {
     pub can_redo: bool,
     /// An item is selected, it may be deleted, and no box is shaded or edited.
     pub can_delete: bool,
+    /// A shape is selected and no box is shaded or edited.
+    pub can_wrap: bool,
     pub viewer_running: bool,
     pub following: bool,
 }
@@ -189,6 +200,7 @@ pub fn enabled(command: Command, state: &State) -> bool {
         Command::Undo => state.can_undo,
         Command::Redo => state.can_redo,
         Command::Delete => state.can_delete,
+        Command::Wrap(_) => state.can_wrap,
         Command::Load | Command::Follow => state.viewer_running,
         Command::StartViewer => !state.viewer_running,
         Command::Keep => state.following,
@@ -266,6 +278,10 @@ impl Menus {
             item(Command::Add(Item::Cone)),
             item(Command::Add(Item::Light)),
         ];
+        let wraps = [
+            item(Command::Wrap(Wrap::Group)),
+            item(Command::Wrap(Wrap::Csg)),
+        ];
         let load = item(Command::Load);
         let start = item(Command::StartViewer);
         let keep = item(Command::Keep);
@@ -313,7 +329,16 @@ impl Menus {
             &app,
             &file,
             &submenu("Edit", &edit),
-            &submenu("Scene", &scene),
+            &{
+                let separator = PredefinedMenuItem::separator();
+                let items: Vec<&dyn IsMenuItem> = scene
+                    .iter()
+                    .map(|i| i as &dyn IsMenuItem)
+                    .chain([&separator as &dyn IsMenuItem])
+                    .chain(wraps.iter().map(|i| i as &dyn IsMenuItem))
+                    .collect();
+                Submenu::with_items("Scene", true, &items).expect("Scene")
+            },
             &viewer,
             &help,
         ])
@@ -386,6 +411,37 @@ mod tests {
             assert!(ids.insert(id(c)), "{c:?}");
         }
         assert_eq!(command("nonsense"), None);
+    }
+
+    #[test]
+    fn wrap_commands_are_scene_items() {
+        for (w, id_, label_) in [
+            (Wrap::Group, "wrap-group", "Group"),
+            (Wrap::Csg, "wrap-csg", "Make CSG"),
+        ] {
+            let c = Command::Wrap(w);
+            assert_eq!(id(c), id_);
+            assert_eq!(command(id_), Some(c));
+            assert_eq!(label(c), label_);
+            assert_eq!(key(c), None);
+            assert_eq!(menu_of(c), "Scene");
+        }
+        let at = ALL
+            .iter()
+            .position(|&c| c == Command::Add(Item::Light))
+            .unwrap();
+        assert_eq!(
+            ALL[at + 1..at + 3],
+            [Command::Wrap(Wrap::Group), Command::Wrap(Wrap::Csg)]
+        );
+    }
+
+    #[test]
+    fn wrapping_needs_a_shape() {
+        let mut s = State::default();
+        assert!(!enabled(Command::Wrap(Wrap::Group), &s));
+        s.can_wrap = true;
+        assert!(enabled(Command::Wrap(Wrap::Csg), &s));
     }
 
     #[test]
