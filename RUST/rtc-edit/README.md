@@ -26,6 +26,7 @@ The editor grows in milestones:
 - **32 (done):** File ▸ Open Recent, kept in the settings file.
 - **33 (done):** `.rtc` scene files, opened from Finder.
 - **34 (done):** groups and CSGs: wrap a shape in one, move it, choose the operation.
+- **35 (done):** Duplicate, and the status line names where `a` adds.
 
 Planned: the viewer's samples and traversal; importing a scene into the current one as a
 group (File ▸ Import Scene…).
@@ -108,6 +109,7 @@ The menu bar holds every command, with its key; an item that can't act is greyed
 | File | Save As… | Cmd-Shift-S | save it elsewhere, suggesting the name with `.rtc`; relative `.obj` and `.ppm` paths are rewritten so they still reach the same files |
 | Edit | Undo, Redo | Cmd-Z, Cmd-Shift-Z | undo, redo (see Undo); greyed with nothing to undo or redo |
 | Edit | Delete | Cmd-Delete | delete the selected shape or light; greyed when it can't go, or while a box is shaded or edited |
+| Edit | Duplicate | Cmd-D | copy the selected shape or light in place, its red flipped (see Duplicate); greyed while a box is shaded or edited |
 | Scene | Add Sphere … Add Light | | add a sphere, cube, plane, cylinder, cone or light (see Adding and deleting) |
 | Scene | Group | | put the selected shape in a new group (see Groups and CSG) |
 | Scene | Make CSG | | make the selected shape the left side of a new difference, a sphere on the right |
@@ -215,13 +217,15 @@ letters only act with no modifier held, so Cmd-L stays Load.
 | anywhere | Tab, Shift-Tab | edit the next or previous box |
 | tree | a, then s c p y o l | add a sphere, cube, plane, cylinder, cone or light; any other key cancels |
 | tree | d d | delete the selected shape or light |
+| tree | y y | duplicate the selected shape or light |
 | tree | w, then g c | put the selected shape in a new group or CSG; any other key cancels |
 
 ## Adding and deleting
 
 The button bar above the tree and the Scene menu add a sphere, cube, plane, cylinder, cone or
 light, and the Delete button and Edit ▸ Delete delete the selected item. `a` then a letter does
-the same from the keyboard (`a` shows the letters in the status line), and `d d` or Cmd-Delete
+the same from the keyboard (`a` shows in the status line where the shape will go, `add into
+group — pips`, `add after sphere` or `add at the end`, and the letters), and `d d` or Cmd-Delete
 deletes. The keys work with no box shaded or edited.
 
 A new shape goes at the end of a selected group, else right after the selected shape; inside a
@@ -232,6 +236,16 @@ that hide it unfold. Deleting selects the next row.
 Two deletes are refused, with the reason in the status line: a shape directly inside a CSG (a
 CSG needs both its shapes) and the last light (a scene needs a light). The camera, settings and
 headings can't be deleted.
+
+## Duplicate
+
+Edit ▸ Duplicate (Cmd-D, `y y`) copies the selected shape or light and selects the copy. A
+shape's copy goes right after it (a group's after the group, a CSG side's after the CSG); a
+light's at the end of the lights. The copy sits exactly where the original is, with the red of
+its color flipped, `1 − red`, so it is easy to tell apart: grey 0.8 becomes 0.2, and a shape
+with no color (white) turns cyan. Duplicating the copy gives the original color back. In a
+copied group or CSG every shape inside is flipped. A die's pips: make one pip, then `y y` and
+move each copy.
 
 ## Groups and CSG
 

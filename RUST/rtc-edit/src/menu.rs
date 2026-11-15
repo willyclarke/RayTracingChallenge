@@ -14,6 +14,8 @@ use muda::{
 pub enum Command {
     /// Put the selected shape in a new group or CSG.
     Wrap(Wrap),
+    /// Copy the selected shape or light in place, red flipped.
+    Duplicate,
     New,
     Open,
     Save,
@@ -42,7 +44,7 @@ const RECENT_IDS: [&str; recent::MAX] = [
 
 /// Every command with a fixed item, in menu order; Open Recent's entries and
 /// Clear Menu come and go with the list.
-pub const ALL: [Command; 21] = [
+pub const ALL: [Command; 22] = [
     Command::New,
     Command::Open,
     Command::Save,
@@ -50,6 +52,7 @@ pub const ALL: [Command; 21] = [
     Command::Undo,
     Command::Redo,
     Command::Delete,
+    Command::Duplicate,
     Command::Add(Item::Sphere),
     Command::Add(Item::Cube),
     Command::Add(Item::Plane),
@@ -76,6 +79,7 @@ pub fn id(command: Command) -> &'static str {
         Command::Undo => "undo",
         Command::Redo => "redo",
         Command::Delete => "delete",
+        Command::Duplicate => "duplicate",
         Command::Add(Item::Sphere) => "add-sphere",
         Command::Add(Item::Cube) => "add-cube",
         Command::Add(Item::Plane) => "add-plane",
@@ -105,6 +109,7 @@ pub fn label(command: Command) -> &'static str {
         Command::Undo => "Undo",
         Command::Redo => "Redo",
         Command::Delete => "Delete",
+        Command::Duplicate => "Duplicate",
         Command::Add(Item::Sphere) => "Add Sphere",
         Command::Add(Item::Cube) => "Add Cube",
         Command::Add(Item::Plane) => "Add Plane",
@@ -137,6 +142,7 @@ pub fn key(command: Command) -> Option<(Modifiers, Code)> {
         Command::Undo => Some((cmd, Code::KeyZ)),
         Command::Redo => Some((shift, Code::KeyZ)),
         Command::Delete => Some((cmd, Code::Backspace)),
+        Command::Duplicate => Some((cmd, Code::KeyD)),
         Command::Load => Some((cmd, Code::KeyL)),
         Command::StartViewer => Some((cmd, Code::KeyR)),
         Command::Keep => Some((cmd, Code::KeyK)),
@@ -161,7 +167,7 @@ pub fn menu_of(command: Command) -> &'static str {
         | Command::SaveAs
         | Command::OpenRecent(_)
         | Command::ClearRecent => "File",
-        Command::Undo | Command::Redo | Command::Delete => "Edit",
+        Command::Undo | Command::Redo | Command::Delete | Command::Duplicate => "Edit",
         Command::Add(_) | Command::Wrap(_) => "Scene",
         Command::Load | Command::StartViewer | Command::Follow | Command::Keep => "Viewer",
         Command::Help | Command::ReportIssue => "Help",
@@ -190,6 +196,8 @@ pub struct State {
     pub can_delete: bool,
     /// A shape is selected and no box is shaded or edited.
     pub can_wrap: bool,
+    /// A shape or light is selected and no box is shaded or edited.
+    pub can_duplicate: bool,
     pub viewer_running: bool,
     pub following: bool,
 }
@@ -200,6 +208,7 @@ pub fn enabled(command: Command, state: &State) -> bool {
         Command::Undo => state.can_undo,
         Command::Redo => state.can_redo,
         Command::Delete => state.can_delete,
+        Command::Duplicate => state.can_duplicate,
         Command::Wrap(_) => state.can_wrap,
         Command::Load | Command::Follow => state.viewer_running,
         Command::StartViewer => !state.viewer_running,
@@ -269,6 +278,7 @@ impl Menus {
             item(Command::Undo),
             item(Command::Redo),
             item(Command::Delete),
+            item(Command::Duplicate),
         ];
         let scene = [
             item(Command::Add(Item::Sphere)),
@@ -411,6 +421,21 @@ mod tests {
             assert!(ids.insert(id(c)), "{c:?}");
         }
         assert_eq!(command("nonsense"), None);
+    }
+
+    #[test]
+    fn duplicate_is_an_edit_item_on_cmd_d() {
+        assert_eq!(id(Command::Duplicate), "duplicate");
+        assert_eq!(command("duplicate"), Some(Command::Duplicate));
+        assert_eq!(label(Command::Duplicate), "Duplicate");
+        assert_eq!(key(Command::Duplicate), Some((Modifiers::META, Code::KeyD)));
+        assert_eq!(menu_of(Command::Duplicate), "Edit");
+        let at = ALL.iter().position(|&c| c == Command::Delete).unwrap();
+        assert_eq!(ALL[at + 1], Command::Duplicate);
+        let mut s = State::default();
+        assert!(!enabled(Command::Duplicate, &s));
+        s.can_duplicate = true;
+        assert!(enabled(Command::Duplicate, &s));
     }
 
     #[test]

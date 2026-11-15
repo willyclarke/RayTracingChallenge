@@ -54,6 +54,7 @@ pub fn chips(modifiers: Modifiers, code: Code) -> Vec<Chip> {
     .map(|(_, s)| Chip::Modifier(s))
     .collect();
     chips.push(Chip::Key(match code {
+        Code::KeyD => "D",
         Code::KeyK => "K",
         Code::KeyL => "L",
         Code::KeyN => "N",
@@ -117,6 +118,7 @@ pub fn sections() -> Vec<Section> {
                     "add a sphere, cube, plane, cylinder, cone or light",
                 ),
                 entry(&[K("d"), K("d")], "delete the selected shape or light"),
+                entry(&[K("y"), K("y")], "duplicate the selected shape or light"),
                 entry(
                     &[K("w"), W("then"), K("g"), K("c")],
                     "put the selected shape in a new group or CSG",
@@ -351,6 +353,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_tree_lists_the_duplicate_keys() {
+        let tree = sections()
+            .into_iter()
+            .flat_map(|s| s.groups)
+            .find(|g| g.title == "Tree")
+            .unwrap();
+        let dup = tree
+            .entries
+            .iter()
+            .find(|e| e.chips == [Chip::Key("y"), Chip::Key("y")])
+            .expect("a y y entry");
+        assert_eq!(dup.text, "duplicate the selected shape or light");
     }
 
     #[test]
