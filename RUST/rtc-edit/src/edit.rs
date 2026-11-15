@@ -212,8 +212,11 @@ pub fn nest(folded: &mut HashSet<Node>, at: &[usize]) {
         .filter(|n| matches!(n, Node::Shape(p) if p.starts_with(at)))
         .cloned()
         .collect();
+    // All out before any in: a moved fold can land where another was.
+    for node in &moved {
+        folded.remove(node);
+    }
     for node in moved {
-        folded.remove(&node);
         if let Node::Shape(p) = node {
             let mut q = at.to_vec();
             q.push(0);
