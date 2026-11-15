@@ -3,8 +3,8 @@
 
 use crate::tree::{Node, shape_at};
 use rtc_rust::scene::{
-    CameraDescription, LightDescription, MaterialDescription, SceneDescription, ShapeDescription,
-    ShapeKind, TransformOp,
+    CameraDescription, CsgOp, LightDescription, MaterialDescription, SceneDescription,
+    ShapeDescription, ShapeKind, TransformOp,
 };
 use std::collections::HashSet;
 
@@ -32,6 +32,32 @@ impl Item {
             _ => None,
         }
     }
+}
+
+/// What `w` wraps the selected shape in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrap {
+    Group,
+    Csg,
+}
+
+impl Wrap {
+    /// The wrap a key after `w` names: `g` group, `c` CSG.
+    pub fn from_key(c: char) -> Option<Wrap> {
+        match c {
+            'g' => Some(Wrap::Group),
+            'c' => Some(Wrap::Csg),
+            _ => None,
+        }
+    }
+}
+
+/// The sphere Add Sphere makes, also a new CSG's right side.
+fn new_sphere() -> ShapeDescription {
+    shape(
+        ShapeKind::Sphere,
+        vec![TransformOp::Translate([0., 1., 0.])],
+    )
 }
 
 fn point_light() -> LightDescription {
@@ -100,10 +126,7 @@ pub fn add(desc: &mut SceneDescription, selected: Option<&Node>, item: Item) -> 
             desc.lights = Some(lights);
             return Node::Light(at);
         }
-        Item::Sphere => shape(
-            ShapeKind::Sphere,
-            vec![TransformOp::Translate([0., 1., 0.])],
-        ),
+        Item::Sphere => new_sphere(),
         Item::Cube => shape(ShapeKind::Cube, vec![TransformOp::Translate([0., 1., 0.])]),
         Item::Plane => shape(ShapeKind::Plane, vec![]),
         Item::Cylinder => shape(
@@ -153,6 +176,51 @@ pub fn add(desc: &mut SceneDescription, selected: Option<&Node>, item: Item) -> 
     siblings.insert(at, new);
     path.push(at);
     Node::Shape(path)
+}
+
+/// Put the shape at `node` inside a new group, or make it the left side of
+/// a new difference CSG whose right side is Add Sphere's sphere. The new
+/// parent, with no transform, material or comment, takes the shape's place
+/// (at the top level, in a group, or as a CSG's left or right side), so
+/// nothing moves. Returns the new parent's node.
+pub fn wrap(desc: &mut SceneDescription, node: &Node, how: Wrap) -> Result<Node, String> {
+    let path = match node {
+        Node::Shape(path) if shape_at(desc, path).is_some() => path,
+        _ => return Err("select a shape to wrap".to_string()),
+    };
+    let slot = shape_at_mut(desc, path);
+    let inner = std::mem::replace(slot, shape(ShapeKind::Group { children: vec![] }, vec![]));
+    slot.material = None;
+    slot.shape = match how {
+        Wrap::Group => ShapeKind::Group {
+            children: vec![inner],
+        },
+        Wrap::Csg => ShapeKind::Csg {
+            operation: CsgOp::Difference,
+            left: Box::new(inner),
+            right: Box::new(new_sphere()),
+        },
+    };
+    Ok(node.clone())
+}
+
+/// After wrapping the shape at `at`: the folds of that shape and of what is
+/// inside it move one level down, under `at` + [0]. Other folds stay.
+pub fn nest(folded: &mut HashSet<Node>, at: &[usize]) {
+    let moved: Vec<Node> = folded
+        .iter()
+        .filter(|n| matches!(n, Node::Shape(p) if p.starts_with(at)))
+        .cloned()
+        .collect();
+    for node in moved {
+        folded.remove(&node);
+        if let Node::Shape(p) = node {
+            let mut q = at.to_vec();
+            q.push(0);
+            q.extend_from_slice(&p[at.len()..]);
+            folded.insert(Node::Shape(q));
+        }
+    }
 }
 
 /// Why `node` can't be deleted, if it can't.
@@ -492,6 +560,120 @@ mod tests {
             ]
         );
         assert_eq!(Item::from_key('x'), None);
+    }
+
+    fn grey_sphere() -> ShapeDescription {
+        let mut d = scene();
+        d.shapes.clear();
+        add(&mut d, None, Item::Sphere);
+        d.shapes.remove(0)
+    }
+
+    fn same(a: &SceneDescription, b: &SceneDescription) -> bool {
+        serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap()
+    }
+
+    #[test]
+    fn wrap_puts_a_top_level_shape_in_a_group() {
+        let mut d = scene();
+        let old = d.shapes[0].clone();
+        assert_eq!(wrap(&mut d, &sh(&[0]), Wrap::Group), Ok(sh(&[0])));
+        assert_eq!(d.shapes.len(), 3);
+        let ShapeKind::Group { children } = &d.shapes[0].shape else {
+            panic!("not a group")
+        };
+        assert_eq!(children, &vec![old]);
+        let parent = &d.shapes[0];
+        assert!(parent.transform.is_empty());
+        assert!(parent.material.is_none() && parent.comment.is_none() && parent.motion.is_none());
+    }
+
+    #[test]
+    fn wrap_makes_a_difference_with_a_sphere_on_the_right() {
+        let mut d = scene();
+        let old = shape_at(&d, &[1, 0]).unwrap().clone();
+        assert_eq!(wrap(&mut d, &sh(&[1, 0]), Wrap::Csg), Ok(sh(&[1, 0])));
+        let ShapeKind::Csg {
+            operation,
+            left,
+            right,
+        } = &shape_at(&d, &[1, 0]).unwrap().shape
+        else {
+            panic!("not a CSG")
+        };
+        assert_eq!(*operation, CsgOp::Difference);
+        assert_eq!(**left, old);
+        assert_eq!(**right, grey_sphere());
+        assert_eq!(children_len(&d, &[1]), 2);
+    }
+
+    #[test]
+    fn wrap_replaces_a_csg_side() {
+        for side in [0, 1] {
+            let mut d = scene();
+            let old = shape_at(&d, &[2, side]).unwrap().clone();
+            assert_eq!(
+                wrap(&mut d, &sh(&[2, side]), Wrap::Group),
+                Ok(sh(&[2, side]))
+            );
+            let ShapeKind::Group { children } = &shape_at(&d, &[2, side]).unwrap().shape else {
+                panic!("not a group")
+            };
+            assert_eq!(children, &vec![old]);
+            assert!(matches!(d.shapes[2].shape, ShapeKind::Csg { .. }));
+        }
+    }
+
+    #[test]
+    fn wrap_takes_groups_and_csgs() {
+        for (at, how) in [(1, Wrap::Csg), (2, Wrap::Group)] {
+            let mut d = scene();
+            let old = d.shapes[at].clone();
+            wrap(&mut d, &sh(&[at]), how).unwrap();
+            assert_eq!(shape_at(&d, &[at, 0]), Some(&old));
+        }
+    }
+
+    #[test]
+    fn only_shapes_can_be_wrapped() {
+        for node in [
+            Node::Light(0),
+            Node::Camera,
+            Node::Shapes,
+            sh(&[9]),
+            sh(&[0, 0]),
+        ] {
+            let mut d = scene();
+            let before = d.clone();
+            assert_eq!(
+                wrap(&mut d, &node, Wrap::Group),
+                Err("select a shape to wrap".to_string()),
+                "{node:?}"
+            );
+            assert!(same(&d, &before));
+        }
+    }
+
+    #[test]
+    fn nest_moves_the_wrapped_shapes_folds_down() {
+        let mut f = folds(&[sh(&[1]), sh(&[1, 0]), sh(&[1, 0, 2])]);
+        nest(&mut f, &[1]);
+        assert_eq!(f, folds(&[sh(&[1, 0]), sh(&[1, 0, 0]), sh(&[1, 0, 0, 2])]));
+    }
+
+    #[test]
+    fn nest_leaves_other_folds() {
+        let others = [sh(&[0]), sh(&[2]), sh(&[10]), sh(&[0, 1]), Node::Lights];
+        let mut f = folds(&others);
+        nest(&mut f, &[1]);
+        assert_eq!(f, folds(&others));
+    }
+
+    #[test]
+    fn wrap_keys() {
+        assert_eq!(Wrap::from_key('g'), Some(Wrap::Group));
+        assert_eq!(Wrap::from_key('c'), Some(Wrap::Csg));
+        assert_eq!(Wrap::from_key('s'), None);
     }
 
     fn folds(nodes: &[Node]) -> HashSet<Node> {
