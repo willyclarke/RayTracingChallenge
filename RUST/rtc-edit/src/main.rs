@@ -1559,9 +1559,7 @@ fn key_message(event: iced::Event, status: iced::event::Status) -> Option<Messag
             _ => Some(Message::Key(OTHER)),
         },
         keyboard::Key::Character(c) if ignored && !modifiers.command() => match c.as_str() {
-            "h" | "j" | "k" | "l" | "i" | "c" | "x" | "u" | "a" | "d" | "s" | "p" | "y" | "o"
-                if modifiers.is_empty() =>
-            {
+            k if modifiers.is_empty() && windows::PLAIN_KEYS.contains(&k) => {
                 c.chars().next().map(Message::Key)
             }
             _ => Some(Message::Key(OTHER)),

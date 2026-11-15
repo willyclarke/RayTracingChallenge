@@ -330,6 +330,30 @@ mod tests {
     }
 
     #[test]
+    fn every_letter_the_help_names_reaches_the_editor() {
+        for section in sections() {
+            for group in section.groups {
+                if group.title != "Tree" && group.title != "Shaded box" {
+                    continue;
+                }
+                for entry in group.entries {
+                    for chip in entry.chips {
+                        if let Chip::Key(k) = chip
+                            && k.len() == 1
+                        {
+                            assert!(
+                                crate::windows::PLAIN_KEYS.contains(&k),
+                                "{k} ({})",
+                                entry.text
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_menu_command_appears_once() {
         let menus = &sections()[0];
         let entries: Vec<&Entry> = menus.groups.iter().flat_map(|g| &g.entries).collect();

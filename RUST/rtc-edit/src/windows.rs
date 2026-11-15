@@ -65,6 +65,13 @@ pub fn fits(frame: Rectangle, screen: Option<Size>) -> bool {
     })
 }
 
+/// The plain letters the editor window takes as keys when no box has the
+/// focus: moving, the shaded box's letters, and `a`, `d` and `w` with their
+/// second keys. Any other letter only cancels a wait for a second key.
+pub const PLAIN_KEYS: [&str; 16] = [
+    "h", "j", "k", "l", "i", "c", "x", "u", "a", "d", "s", "p", "y", "o", "w", "g",
+];
+
 /// What kind of input a key or click is, for routing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
