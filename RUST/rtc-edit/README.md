@@ -25,6 +25,7 @@ The editor grows in milestones:
 - **31 (done):** an app bundle, RTC Edit with RTC Viewer inside.
 - **32 (done):** File ▸ Open Recent, kept in the settings file.
 - **33 (done):** `.rtc` scene files, opened from Finder.
+- **34 (done):** groups and CSGs: wrap a shape in one, move it, choose the operation.
 
 Planned: the viewer's samples and traversal; importing a scene into the current one as a
 group (File ▸ Import Scene…).
@@ -108,6 +109,8 @@ The menu bar holds every command, with its key; an item that can't act is greyed
 | Edit | Undo, Redo | Cmd-Z, Cmd-Shift-Z | undo, redo (see Undo); greyed with nothing to undo or redo |
 | Edit | Delete | Cmd-Delete | delete the selected shape or light; greyed when it can't go, or while a box is shaded or edited |
 | Scene | Add Sphere … Add Light | | add a sphere, cube, plane, cylinder, cone or light (see Adding and deleting) |
+| Scene | Group | | put the selected shape in a new group (see Groups and CSG) |
+| Scene | Make CSG | | make the selected shape the left side of a new difference, a sphere on the right |
 | Viewer | Load Edits | Cmd-L | load the edits into the viewer; greyed with no viewer |
 | Viewer | Start Viewer | Cmd-R | start the viewer again after closing it; greyed while one runs |
 | Viewer | Follow the Viewer | | tick or untick follow (see below); greyed with no viewer |
@@ -165,8 +168,12 @@ get min, max and closed; point lights get position and intensity; the camera get
 field of view (in degrees), width, height, antialias n and focal blur. Everything else is shown
 read-only in the JSON below the boxes, and saved unchanged.
 
+Groups, CSGs and OBJ files get position, rotation and scale boxes, which move everything in
+them; a CSG also gets `operation`: `union`, `intersection` or `difference`, or just `u`, `i` or
+`d`. They get no material boxes, since a group's or CSG's material is ignored.
+
 Every shape, groups, CSGs and OBJ files included, also gets a `comment` box above the other
-boxes (alone, for those that have no others). The tree row shows it as `<type> — <comment>`. An
+boxes. The tree row shows it as `<type> — <comment>`. An
 empty box removes the comment; a comment that isn't text gets no box and stays as it is.
 
 - The camera's n only matters to rtc-rust renders, as rtc-metal's progressive rendering
@@ -208,6 +215,7 @@ letters only act with no modifier held, so Cmd-L stays Load.
 | anywhere | Tab, Shift-Tab | edit the next or previous box |
 | tree | a, then s c p y o l | add a sphere, cube, plane, cylinder, cone or light; any other key cancels |
 | tree | d d | delete the selected shape or light |
+| tree | w, then g c | put the selected shape in a new group or CSG; any other key cancels |
 
 ## Adding and deleting
 
@@ -224,6 +232,16 @@ that hide it unfold. Deleting selects the next row.
 Two deletes are refused, with the reason in the status line: a shape directly inside a CSG (a
 CSG needs both its shapes) and the last light (a scene needs a light). The camera, settings and
 headings can't be deleted.
+
+## Groups and CSG
+
+`+ group` (Scene ▸ Group, `w g`) puts the selected shape in a new group, in its place; `+ csg`
+(Scene ▸ Make CSG, `w c`) makes it the left side of a new CSG, a difference whose right side is
+the sphere `+ sphere` makes. The new group or CSG has no transform, so nothing moves until you
+edit it; it is selected and unfolded. Any shape can be wrapped, a group, a CSG or a shape inside
+one included; a wrap is one undo step. A die, say: `+ cube`, `+ csg`, scale the sphere to
+1.5 and set the operation to `intersection` for a rounded cube, then `+ csg` again and make its
+sphere a small pip on a face.
 
 ## Undo
 

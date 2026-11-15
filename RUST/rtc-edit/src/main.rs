@@ -19,9 +19,9 @@ use objc2::AllocAnyThread;
 use objc2_app_kit::{NSApplication, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage};
 use objc2_foundation::{MainThreadMarker, NSSize};
 use rtc_edit::about;
-use rtc_edit::edit::{self, Item, ancestors, new_scene};
+use rtc_edit::edit::{self, Item, Wrap, ancestors, new_scene};
 use rtc_edit::fields::{
-    Field, closed, fields, is_cut, lens_radius, next_box, set_closed, set_remembering,
+    Field, closed, fields, is_cut, lens_radius, next_box, set_closed, set_remembering, tidied,
 };
 use rtc_edit::finder;
 use rtc_edit::follow::Follower;
@@ -178,6 +178,8 @@ enum Message {
     Key(char),
     /// Add an item next to the selected one.
     Add(Item),
+    /// Put the selected shape in a new group or CSG.
+    Wrap(Wrap),
     /// Delete the selected item.
     Delete,
     /// Esc; `true` when a box took it and lost focus.
@@ -317,6 +319,9 @@ impl Editor {
                     .selected
                     .as_ref()
                     .is_some_and(|n| edit::can_delete(&self.desc, n).is_ok()),
+            can_wrap: self.left.is_none()
+                && self.editing.is_none()
+                && matches!(self.selected, Some(Node::Shape(_))),
             viewer_running: self.live,
             following: self.follower.following(),
         }
@@ -668,6 +673,13 @@ impl Editor {
                 }
                 return Task::none();
             }
+            Some('w') => {
+                match Wrap::from_key(c) {
+                    Some(how) => self.wrap_selected(how),
+                    None => self.status.clear(),
+                }
+                return Task::none();
+            }
             _ => {}
         }
         match c {
@@ -676,11 +688,14 @@ impl Editor {
             'k' => self.arrow(0, -1),
             'j' => self.arrow(0, 1),
             'i' | 'c' | 'x' | 'u' => return self.letter(c),
-            'a' | 'd' if self.left.is_none() && self.editing.is_none() => {
+            'a' | 'd' | 'w' if self.left.is_none() && self.editing.is_none() => {
                 if c == 'a' {
                     self.pending = Some('a');
                     self.status =
                         "add: s sphere  c cube  p plane  y cylinder  o cone  l light".into();
+                } else if c == 'w' {
+                    self.pending = Some('w');
+                    self.status = "wrap: g group  c csg".into();
                 } else if self.selected.is_some() {
                     self.pending = Some('d');
                 }
@@ -707,6 +722,37 @@ impl Editor {
         self.status.clear();
         self.unsaved = true;
         self.unloaded = true;
+    }
+
+    /// Put the selected shape in a new group or CSG, select the new parent
+    /// and unfold it; or say why it can't be done.
+    fn wrap_selected(&mut self, how: Wrap) {
+        let Some(node) = self.selected.clone() else {
+            self.status = "select a shape to wrap".into();
+            return;
+        };
+        let before = self.desc.clone();
+        let label = match how {
+            Wrap::Group => format!("group {}", self.item_name(&node)),
+            Wrap::Csg => format!("make CSG of {}", self.item_name(&node)),
+        };
+        match edit::wrap(&mut self.desc, &node, how) {
+            Ok(parent) => {
+                self.history.record(&before, Group::Once, &label);
+                if let Node::Shape(p) = &parent {
+                    edit::nest(&mut self.folded, p);
+                }
+                for a in ancestors(&parent) {
+                    self.folded.remove(&a);
+                }
+                self.folded.remove(&parent);
+                self.select(parent);
+                self.status.clear();
+                self.unsaved = true;
+                self.unloaded = true;
+            }
+            Err(e) => self.status = e,
+        }
     }
 
     /// Delete the selected item and select the one that takes its place, or
@@ -1165,8 +1211,16 @@ fn update(e: &mut Editor, message: Message) -> Task<Message> {
     let task = handle(e, message);
     // Leaving a box, for none or another, ends its undo step. Entering one
     // from none doesn't: its first keystroke both enters it and records.
-    if editing.is_some() && e.editing != editing {
+    if let Some(field) = editing
+        && e.editing != editing
+    {
         e.history.close();
+        // An operation typed as `i` shows as `intersection` once left.
+        if let (Some(node), Some(typed)) = (&e.selected, e.texts.get(&field))
+            && let Some(text) = tidied(&e.desc, node, field, typed)
+        {
+            e.texts.insert(field, text);
+        }
     }
     let state = e.menu_state();
     if let Some(menus) = &mut e.menus {
@@ -1225,6 +1279,7 @@ fn menu_message(command: Command, following: bool) -> Message {
         Command::Redo => Message::Redo,
         Command::Delete => Message::Delete,
         Command::Add(item) => Message::Add(item),
+        Command::Wrap(how) => Message::Wrap(how),
         Command::Load => Message::Load,
         Command::StartViewer => Message::ShowViewer,
         Command::Follow => Message::Follow(!following),
@@ -1251,7 +1306,7 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
             | Message::MenuEvent(_)
     ) && let Some(waiting) = e.pending.take()
     {
-        if waiting == 'a' {
+        if waiting == 'a' || waiting == 'w' {
             e.status.clear();
         }
         if matches!(message, Message::Escape(_)) {
@@ -1390,6 +1445,7 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
         }
         Message::Key(c) => return e.key(c),
         Message::Add(item) => e.add_item(item),
+        Message::Wrap(how) => e.wrap_selected(how),
         Message::Delete => e.delete_selected(),
         Message::Escape(true) => {
             if let Some(field) = e.editing.filter(|f| e.errors.contains_key(f)) {
@@ -1503,9 +1559,7 @@ fn key_message(event: iced::Event, status: iced::event::Status) -> Option<Messag
             _ => Some(Message::Key(OTHER)),
         },
         keyboard::Key::Character(c) if ignored && !modifiers.command() => match c.as_str() {
-            "h" | "j" | "k" | "l" | "i" | "c" | "x" | "u" | "a" | "d" | "s" | "p" | "y" | "o"
-                if modifiers.is_empty() =>
-            {
+            k if modifiers.is_empty() && windows::PLAIN_KEYS.contains(&k) => {
                 c.chars().next().map(Message::Key)
             }
             _ => Some(Message::Key(OTHER)),
@@ -1657,6 +1711,12 @@ fn editor_view(e: &Editor) -> Element<'_, Message> {
             .on_press(Message::Add(item))
             .padding([2, 8])
     };
+    let can_wrap = matches!(e.selected, Some(Node::Shape(_)));
+    let wrap = |label: &'static str, how| {
+        button(text(label).size(13))
+            .on_press_maybe(can_wrap.then_some(Message::Wrap(how)))
+            .padding([2, 8])
+    };
     let bar = row![
         add("+ sphere", Item::Sphere),
         add("+ cube", Item::Cube),
@@ -1664,6 +1724,8 @@ fn editor_view(e: &Editor) -> Element<'_, Message> {
         add("+ cylinder", Item::Cylinder),
         add("+ cone", Item::Cone),
         add("+ light", Item::Light),
+        wrap("+ group", Wrap::Group),
+        wrap("+ csg", Wrap::Csg),
         space::horizontal(),
         button(text("Delete").size(13))
             .on_press_maybe(can_delete.then_some(Message::Delete))
@@ -1836,6 +1898,7 @@ fn describe(field: Field, bounds: &'static str) -> (&'static str, &'static str, 
     use Field::*;
     match field {
         Comment => ("", "comment", None),
+        Operation => ("CSG", "operation", None),
         Position(a) => ("Transform", "position", Some(a)),
         Rotation(a) => ("Transform", "rotation°", Some(a)),
         Scale(a) => ("Transform", "scale", Some(a)),
