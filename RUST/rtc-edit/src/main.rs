@@ -21,7 +21,7 @@ use objc2_foundation::{MainThreadMarker, NSSize};
 use rtc_edit::about;
 use rtc_edit::edit::{self, Item, Wrap, ancestors, new_scene};
 use rtc_edit::fields::{
-    Field, closed, fields, is_cut, lens_radius, next_box, set_closed, set_remembering,
+    Field, closed, fields, is_cut, lens_radius, next_box, set_closed, set_remembering, tidied,
 };
 use rtc_edit::finder;
 use rtc_edit::follow::Follower;
@@ -1211,8 +1211,16 @@ fn update(e: &mut Editor, message: Message) -> Task<Message> {
     let task = handle(e, message);
     // Leaving a box, for none or another, ends its undo step. Entering one
     // from none doesn't: its first keystroke both enters it and records.
-    if editing.is_some() && e.editing != editing {
+    if let Some(field) = editing
+        && e.editing != editing
+    {
         e.history.close();
+        // An operation typed as `i` shows as `intersection` once left.
+        if let (Some(node), Some(typed)) = (&e.selected, e.texts.get(&field))
+            && let Some(text) = tidied(&e.desc, node, field, typed)
+        {
+            e.texts.insert(field, text);
+        }
     }
     let state = e.menu_state();
     if let Some(menus) = &mut e.menus {

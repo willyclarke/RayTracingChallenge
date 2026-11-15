@@ -150,12 +150,13 @@ depth. The sphere comes from the same code as `add`'s `Item::Sphere`.
 
 Checked by eye:
 1. Add a cube, `w c`: only the corners are left in the viewer; type `i` in
-   the operation box: a rounded cube.
+   the operation box: just the sphere (it sits inside the cube); scale the
+   sphere to 1.5: a rounded cube. Leaving the box shows `intersection`.
 2. Select a shape, `w g`: it is in a group; change the group's position:
    everything in it moves.
 3. Undo after a wrap brings the old tree back, folds included.
-4. A die: cube, `w c`, `intersection`, then `w c` again and make the new
-   sphere a pip.
+4. A die: cube, `w c`, sphere scaled to 1.5, `intersection`, then `w c`
+   again and make the new sphere a small pip on a face.
 5. Save, reopen: the same scene.
 
 ## Docs

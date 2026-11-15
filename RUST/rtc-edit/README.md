@@ -239,8 +239,9 @@ headings can't be deleted.
 (Scene ▸ Make CSG, `w c`) makes it the left side of a new CSG, a difference whose right side is
 the sphere `+ sphere` makes. The new group or CSG has no transform, so nothing moves until you
 edit it; it is selected and unfolded. Any shape can be wrapped, a group, a CSG or a shape inside
-one included; a wrap is one undo step. A die, say: `+ cube`, `+ csg`, operation `intersection`,
-then `+ csg` again and make its sphere a pip.
+one included; a wrap is one undo step. A die, say: `+ cube`, `+ csg`, scale the sphere to
+1.5 and set the operation to `intersection` for a rounded cube, then `+ csg` again and make its
+sphere a small pip on a face.
 
 ## Undo
 

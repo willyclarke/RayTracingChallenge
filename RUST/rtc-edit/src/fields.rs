@@ -158,6 +158,19 @@ fn own_fields(shape: &ShapeDescription) -> Vec<(Field, String)> {
     out
 }
 
+/// The text a box should show once it is left with `typed` in it, when
+/// that differs from what was typed: an operation box that took a letter
+/// shows the full word. `None` keeps the typed text (a red box included).
+pub fn tidied(desc: &SceneDescription, node: &Node, field: Field, typed: &str) -> Option<String> {
+    if field != Field::Operation || parse_operation(typed).is_err() {
+        return None;
+    }
+    fields(desc, node)
+        .into_iter()
+        .find(|(f, _)| *f == field)
+        .map(|(_, text)| text)
+}
+
 fn operation_name(op: CsgOp) -> &'static str {
     match op {
         CsgOp::Union => "union",
@@ -1254,6 +1267,18 @@ mod tests {
             set(&mut d, &shape(1), Operation, text).unwrap();
             assert_eq!(operation_of(&d, 1), Some(want), "{text}");
         }
+    }
+
+    #[test]
+    fn leaving_an_operation_box_shows_the_full_word() {
+        let mut d = container_scene();
+        set(&mut d, &shape(1), Operation, "i").unwrap();
+        assert_eq!(
+            tidied(&d, &shape(1), Operation, "i"),
+            Some("intersection".to_string())
+        );
+        assert_eq!(tidied(&d, &shape(1), Operation, "xor"), None);
+        assert_eq!(tidied(&d, &shape(0), Position(0), "1.0"), None);
     }
 
     #[test]
