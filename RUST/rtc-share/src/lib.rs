@@ -53,7 +53,7 @@ impl SeqWord for CameraSeq<'_> {
         let next = |w: u64| (w & !0xffff_ffff) | (w as u32).wrapping_add(1) as u64;
         let _ = self
             .0
-            .fetch_update(order, Ordering::Relaxed, |w| Some(next(w)));
+            .try_update(order, Ordering::Relaxed, |w| Some(next(w)));
     }
 }
 
