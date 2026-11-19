@@ -39,3 +39,4 @@ __pycache__/
 /RUST/rtc-edit/*.ppm
 # graphify knowledge graphs
 graphify-out/
+.ua/
