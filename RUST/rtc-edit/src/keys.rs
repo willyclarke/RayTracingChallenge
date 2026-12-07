@@ -25,12 +25,16 @@ pub enum ShadedAction {
     ToTree,
     /// Edit it, the cursor at the end.
     Edit,
+    /// Leave it alone: a read-only box.
+    Nothing,
 }
 
 /// What `key` does on a shaded box; `red` when the box holds text the scene
-/// refused.
-pub fn shaded_key(key: ShadedKey, red: bool) -> ShadedAction {
+/// refused, `locked` when it is read-only (the camera's `from` while the
+/// viewer is followed): such a box takes no typing and no ⌫.
+pub fn shaded_key(key: ShadedKey, red: bool, locked: bool) -> ShadedAction {
     match key {
+        ShadedKey::Char(_) | ShadedKey::Backspace if locked => ShadedAction::Nothing,
         ShadedKey::Char(c) => ShadedAction::EditWith(c),
         ShadedKey::Backspace => ShadedAction::Empty,
         ShadedKey::Escape if red => ShadedAction::Reset,
@@ -53,29 +57,57 @@ mod tests {
     #[test]
     fn a_typed_character_edits_with_it() {
         assert_eq!(
-            shaded_key(ShadedKey::Char('2'), false),
+            shaded_key(ShadedKey::Char('2'), false, false),
             ShadedAction::EditWith('2')
         );
         assert_eq!(
-            shaded_key(ShadedKey::Char('-'), true),
+            shaded_key(ShadedKey::Char('-'), true, false),
             ShadedAction::EditWith('-')
         );
     }
 
     #[test]
     fn backspace_empties() {
-        assert_eq!(shaded_key(ShadedKey::Backspace, false), ShadedAction::Empty);
+        assert_eq!(
+            shaded_key(ShadedKey::Backspace, false, false),
+            ShadedAction::Empty
+        );
     }
 
     #[test]
     fn escape_on_a_red_box_resets_first() {
-        assert_eq!(shaded_key(ShadedKey::Escape, true), ShadedAction::Reset);
-        assert_eq!(shaded_key(ShadedKey::Escape, false), ShadedAction::ToTree);
+        assert_eq!(
+            shaded_key(ShadedKey::Escape, true, false),
+            ShadedAction::Reset
+        );
+        assert_eq!(
+            shaded_key(ShadedKey::Escape, false, false),
+            ShadedAction::ToTree
+        );
     }
 
     #[test]
     fn enter_edits() {
-        assert_eq!(shaded_key(ShadedKey::Enter, false), ShadedAction::Edit);
+        assert_eq!(
+            shaded_key(ShadedKey::Enter, false, false),
+            ShadedAction::Edit
+        );
+    }
+
+    #[test]
+    fn a_read_only_box_takes_no_typing_and_no_backspace() {
+        assert_eq!(
+            shaded_key(ShadedKey::Char('5'), false, true),
+            ShadedAction::Nothing
+        );
+        assert_eq!(
+            shaded_key(ShadedKey::Backspace, false, true),
+            ShadedAction::Nothing
+        );
+        assert_eq!(
+            shaded_key(ShadedKey::Escape, false, true),
+            ShadedAction::ToTree
+        );
     }
 
     #[test]

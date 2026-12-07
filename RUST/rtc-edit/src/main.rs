@@ -666,7 +666,11 @@ impl Editor {
         let Some(field) = self.left.filter(|_| self.editing.is_none()) else {
             return Task::none();
         };
-        match shaded_key(ShadedKey::Char(c), self.errors.contains_key(&field)) {
+        match shaded_key(
+            ShadedKey::Char(c),
+            self.errors.contains_key(&field),
+            self.read_only(field),
+        ) {
             ShadedAction::EditWith(c) => {
                 self.edit_as(field, c.to_string(), "change");
                 self.start_editing(field)
@@ -796,6 +800,12 @@ impl Editor {
             }
             Err(reason) => self.status = reason,
         }
+    }
+
+    /// Whether `field` is read-only: while following, the viewer writes the
+    /// camera's `from`.
+    fn read_only(&self, field: Field) -> bool {
+        self.follower.following() && matches!(field, Field::CameraFrom(_))
     }
 
     /// ⌫ on the shaded `field`: empty it if the box may be empty; one that
@@ -1435,8 +1445,11 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
         }
         Message::Escape(false) => match e.left {
             Some(field)
-                if shaded_key(ShadedKey::Escape, e.errors.contains_key(&field))
-                    == ShadedAction::Reset =>
+                if shaded_key(
+                    ShadedKey::Escape,
+                    e.errors.contains_key(&field),
+                    e.read_only(field),
+                ) == ShadedAction::Reset =>
             {
                 e.reset(field)
             }
@@ -1444,7 +1457,8 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
         },
         Message::Backspace => {
             if let Some(field) = e.left.filter(|_| e.editing.is_none())
-                && shaded_key(ShadedKey::Backspace, false) == ShadedAction::Empty
+                && shaded_key(ShadedKey::Backspace, false, e.read_only(field))
+                    == ShadedAction::Empty
             {
                 e.empty_box(field);
             }
@@ -1802,8 +1816,7 @@ fn boxes<'a>(e: &'a Editor, node: &Node) -> Element<'a, Message> {
             .on_submit(Message::Submit(field))
             .id(box_id(field))
             .size(13);
-        // While following, the viewer writes `from`; its boxes are read-only.
-        let input = if e.follower.following() && matches!(field, Field::CameraFrom(_)) {
+        let input = if e.read_only(field) {
             input
         } else {
             input
