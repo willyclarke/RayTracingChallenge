@@ -19,7 +19,7 @@ use objc2::AllocAnyThread;
 use objc2_app_kit::{NSApplication, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage};
 use objc2_foundation::{MainThreadMarker, NSSize};
 use rtc_edit::about;
-use rtc_edit::edit::{self, Item, Wrap, ancestors, new_scene};
+use rtc_edit::edit::{self, Item, Place, Wrap, ancestors, new_scene};
 use rtc_edit::fields::{
     Field, closed, fields, is_cut, lens_radius, next_box, set_closed, set_remembering, tidied,
 };
@@ -180,6 +180,8 @@ enum Message {
     Add(Item),
     /// Put the selected shape in a new group or CSG.
     Wrap(Wrap),
+    /// Copy the selected shape or light in place, red flipped.
+    Duplicate,
     /// Delete the selected item.
     Delete,
     /// Esc; `true` when a box took it and lost focus.
@@ -322,6 +324,9 @@ impl Editor {
             can_wrap: self.left.is_none()
                 && self.editing.is_none()
                 && matches!(self.selected, Some(Node::Shape(_))),
+            can_duplicate: self.left.is_none()
+                && self.editing.is_none()
+                && matches!(self.selected, Some(Node::Shape(_) | Node::Light(_))),
             viewer_running: self.live,
             following: self.follower.following(),
         }
@@ -673,6 +678,12 @@ impl Editor {
                 }
                 return Task::none();
             }
+            Some('y') => {
+                if c == 'y' {
+                    self.duplicate_selected();
+                }
+                return Task::none();
+            }
             Some('w') => {
                 match Wrap::from_key(c) {
                     Some(how) => self.wrap_selected(how),
@@ -688,11 +699,17 @@ impl Editor {
             'k' => self.arrow(0, -1),
             'j' => self.arrow(0, 1),
             'i' | 'c' | 'x' | 'u' => return self.letter(c),
-            'a' | 'd' | 'w' if self.left.is_none() && self.editing.is_none() => {
+            'a' | 'd' | 'w' | 'y' if self.left.is_none() && self.editing.is_none() => {
                 if c == 'a' {
                     self.pending = Some('a');
-                    self.status =
-                        "add: s sphere  c cube  p plane  y cylinder  o cone  l light".into();
+                    self.status = format!(
+                        "{}: s sphere  c cube  p plane  y cylinder  o cone  l light",
+                        self.add_hint()
+                    );
+                } else if c == 'y' {
+                    if self.selected.is_some() {
+                        self.pending = Some('y');
+                    }
                 } else if c == 'w' {
                     self.pending = Some('w');
                     self.status = "wrap: g group  c csg".into();
@@ -722,6 +739,56 @@ impl Editor {
         self.status.clear();
         self.unsaved = true;
         self.unloaded = true;
+    }
+
+    /// Where `a` will put a new shape, as the status line says it: `add into
+    /// group — pips`, `add after sphere`, `add at the end`.
+    fn add_hint(&self) -> String {
+        let label = |path: &[usize]| {
+            rows(&self.desc, &HashSet::new())
+                .into_iter()
+                .find(|r| r.node == Node::Shape(path.to_vec()))
+                .map(|r| r.label)
+                .unwrap_or_else(|| "item".into())
+        };
+        match edit::place(&self.desc, self.selected.as_ref()) {
+            Place::Into(p) => format!("add into {}", label(&p)),
+            Place::After(p) => format!("add after {}", label(&p)),
+            Place::End => "add at the end".into(),
+        }
+    }
+
+    /// Copy the selected shape or light in place, red flipped, and select
+    /// the copy; or say why it can't be done.
+    fn duplicate_selected(&mut self) {
+        let Some(node) = self.selected.clone() else {
+            self.status = "select a shape or light to duplicate".into();
+            return;
+        };
+        let before = self.desc.clone();
+        let name = self.item_name(&node);
+        match edit::duplicate(&mut self.desc, &node) {
+            Ok(copy) => {
+                self.history
+                    .record(&before, Group::Once, &format!("duplicate {name}"));
+                if let Node::Shape(p) = &copy {
+                    edit::shift(&mut self.folded, p, 1);
+                }
+                // `shift` moved the original's fold if it sat after the copy;
+                // it never does, as the copy goes after the original.
+                if self.folded.contains(&node) {
+                    self.folded.insert(copy.clone());
+                }
+                for a in ancestors(&copy) {
+                    self.folded.remove(&a);
+                }
+                self.select(copy);
+                self.status = format!("duplicated {name}");
+                self.unsaved = true;
+                self.unloaded = true;
+            }
+            Err(e) => self.status = e,
+        }
     }
 
     /// Put the selected shape in a new group or CSG, select the new parent
@@ -1280,6 +1347,7 @@ fn menu_message(command: Command, following: bool) -> Message {
         Command::Delete => Message::Delete,
         Command::Add(item) => Message::Add(item),
         Command::Wrap(how) => Message::Wrap(how),
+        Command::Duplicate => Message::Duplicate,
         Command::Load => Message::Load,
         Command::StartViewer => Message::ShowViewer,
         Command::Follow => Message::Follow(!following),
@@ -1446,6 +1514,7 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
         Message::Key(c) => return e.key(c),
         Message::Add(item) => e.add_item(item),
         Message::Wrap(how) => e.wrap_selected(how),
+        Message::Duplicate => e.duplicate_selected(),
         Message::Delete => e.delete_selected(),
         Message::Escape(true) => {
             if let Some(field) = e.editing.filter(|f| e.errors.contains_key(f)) {

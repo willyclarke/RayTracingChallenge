@@ -115,17 +115,7 @@ pub fn new_scene() -> SceneDescription {
 /// end of the scene. A light goes at the end of the lights.
 pub fn add(desc: &mut SceneDescription, selected: Option<&Node>, item: Item) -> Node {
     let new = match item {
-        Item::Light => {
-            let mut lights = match (desc.light.take(), desc.lights.take()) {
-                (Some(l), _) => vec![l],
-                (None, Some(lights)) => lights,
-                (None, None) => vec![],
-            };
-            lights.push(point_light());
-            let at = lights.len() - 1;
-            desc.lights = Some(lights);
-            return Node::Light(at);
-        }
+        Item::Light => return push_light(desc, point_light()),
         Item::Sphere => new_sphere(),
         Item::Cube => shape(ShapeKind::Cube, vec![TransformOp::Translate([0., 1., 0.])]),
         Item::Plane => shape(ShapeKind::Plane, vec![]),
@@ -146,36 +136,141 @@ pub fn add(desc: &mut SceneDescription, selected: Option<&Node>, item: Item) -> 
             vec![],
         ),
     };
-    let mut path = match selected {
-        Some(Node::Shape(path)) if shape_at(desc, path).is_some() => path.clone(),
-        _ => {
-            desc.shapes.push(new);
-            return Node::Shape(vec![desc.shapes.len() - 1]);
-        }
+    put(desc, place(desc, selected), new)
+}
+
+/// `light` at the end of the lights (a single `light` becomes a list).
+fn push_light(desc: &mut SceneDescription, light: LightDescription) -> Node {
+    let mut lights = match (desc.light.take(), desc.lights.take()) {
+        (Some(l), _) => vec![l],
+        (None, Some(lights)) => lights,
+        (None, None) => vec![],
     };
-    if let Some(ShapeKind::Group { .. }) = shape_at(desc, &path).map(|s| &s.shape) {
-        let ShapeKind::Group { children } = &mut shape_at_mut(desc, &path).shape else {
-            unreachable!()
-        };
-        children.push(new);
-        path.push(children.len() - 1);
-        return Node::Shape(path);
+    lights.push(light);
+    let at = lights.len() - 1;
+    desc.lights = Some(lights);
+    Node::Light(at)
+}
+
+/// Where `add` puts a new shape with `selected` selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// At the end of the group at this path.
+    Into(Vec<usize>),
+    /// Right after the shape at this path (a CSG's side counts as its
+    /// outermost CSG).
+    After(Vec<usize>),
+    /// At the end of the scene: nothing, a light or a heading selected.
+    End,
+}
+
+/// Where a new shape goes: into a selected group, else right after the
+/// selected shape (after the outermost CSG for a CSG's side), else at the
+/// end of the scene.
+pub fn place(desc: &SceneDescription, selected: Option<&Node>) -> Place {
+    match selected {
+        Some(Node::Shape(path)) => match shape_at(desc, path) {
+            Some(ShapeDescription {
+                shape: ShapeKind::Group { .. },
+                ..
+            }) => Place::Into(path.clone()),
+            Some(_) => Place::After(outside_csgs(desc, path)),
+            None => Place::End,
+        },
+        _ => Place::End,
     }
+}
+
+/// `path`, or the outermost CSG it is a side of.
+fn outside_csgs(desc: &SceneDescription, path: &[usize]) -> Vec<usize> {
+    let mut path = path.to_vec();
     while path.len() > 1 && is_csg(shape_at(desc, &path[..path.len() - 1])) {
         path.pop();
     }
-    let at = path.pop().expect("a shape path is not empty") + 1;
-    let siblings = if path.is_empty() {
-        &mut desc.shapes
-    } else {
-        match &mut shape_at_mut(desc, &path).shape {
-            ShapeKind::Group { children } => children,
-            _ => unreachable!("only a group or the scene holds a list of shapes"),
+    path
+}
+
+/// Put `new` at `place` and return its node.
+fn put(desc: &mut SceneDescription, place: Place, new: ShapeDescription) -> Node {
+    match place {
+        Place::End => {
+            desc.shapes.push(new);
+            Node::Shape(vec![desc.shapes.len() - 1])
         }
-    };
-    siblings.insert(at, new);
-    path.push(at);
-    Node::Shape(path)
+        Place::Into(mut path) => {
+            let ShapeKind::Group { children } = &mut shape_at_mut(desc, &path).shape else {
+                unreachable!("place says Into only for a group")
+            };
+            children.push(new);
+            path.push(children.len() - 1);
+            Node::Shape(path)
+        }
+        Place::After(mut path) => {
+            let at = path.pop().expect("a shape path is not empty") + 1;
+            let siblings = if path.is_empty() {
+                &mut desc.shapes
+            } else {
+                match &mut shape_at_mut(desc, &path).shape {
+                    ShapeKind::Group { children } => children,
+                    _ => unreachable!("only a group or the scene holds a list of shapes"),
+                }
+            };
+            siblings.insert(at, new);
+            path.push(at);
+            Node::Shape(path)
+        }
+    }
+}
+
+/// Copy the shape or light at `node`; returns the copy's node. A shape's
+/// copy goes right after it (after the outermost CSG for a CSG's side;
+/// after, not into, a group), with red flipped on every shape in it; a
+/// light's goes at the end of the lights.
+pub fn duplicate(desc: &mut SceneDescription, node: &Node) -> Result<Node, String> {
+    match node {
+        Node::Shape(path) if shape_at(desc, path).is_some() => {
+            let mut copy = shape_at(desc, path).expect("checked").clone();
+            flip_all(&mut copy);
+            Ok(put(desc, Place::After(outside_csgs(desc, path)), copy))
+        }
+        Node::Light(i) if *i < light_count(desc) => {
+            let light = match (&desc.light, &desc.lights) {
+                (Some(l), _) => l.clone(),
+                (None, Some(lights)) => lights[*i].clone(),
+                (None, None) => unreachable!("light_count is 0"),
+            };
+            Ok(push_light(desc, light))
+        }
+        _ => Err("select a shape or light to duplicate".to_string()),
+    }
+}
+
+/// Flip red where it shows in `shape`: a group's or CSG's own material, if
+/// it has one, replaces every material inside it when the scene loads, so
+/// that one is flipped; otherwise every shape inside is.
+fn flip_all(shape: &mut ShapeDescription) {
+    if let (ShapeKind::Group { .. } | ShapeKind::Csg { .. }, Some(m)) =
+        (&shape.shape, &mut shape.material)
+    {
+        m.color = Some(flip_red(m.color.unwrap_or([1.0; 3])));
+        return;
+    }
+    match &mut shape.shape {
+        ShapeKind::Group { children } => children.iter_mut().for_each(flip_all),
+        ShapeKind::Csg { left, right, .. } => {
+            flip_all(left);
+            flip_all(right);
+        }
+        _ => {
+            let m = shape.material.get_or_insert_with(Default::default);
+            m.color = Some(flip_red(m.color.unwrap_or([1.0; 3])));
+        }
+    }
+}
+
+/// `color` with red flipped: 1 − red, red clamped to 0..1.
+fn flip_red(color: [f64; 3]) -> [f64; 3] {
+    [1.0 - color[0].clamp(0.0, 1.0), color[1], color[2]]
 }
 
 /// Put the shape at `node` inside a new group, or make it the left side of
@@ -677,6 +772,148 @@ mod tests {
         assert_eq!(Wrap::from_key('g'), Some(Wrap::Group));
         assert_eq!(Wrap::from_key('c'), Some(Wrap::Csg));
         assert_eq!(Wrap::from_key('s'), None);
+    }
+
+    #[test]
+    fn place_follows_the_selection() {
+        let d = scene();
+        assert_eq!(place(&d, Some(&sh(&[1]))), Place::Into(vec![1]));
+        assert_eq!(place(&d, Some(&sh(&[0]))), Place::After(vec![0]));
+        assert_eq!(place(&d, Some(&sh(&[1, 1]))), Place::After(vec![1, 1]));
+        assert_eq!(place(&d, Some(&sh(&[2, 1]))), Place::After(vec![2]));
+        assert_eq!(place(&d, Some(&sh(&[2, 0]))), Place::Into(vec![2, 0]));
+        assert_eq!(
+            place(&d, Some(&sh(&[2, 0, 0]))),
+            Place::After(vec![2, 0, 0])
+        );
+        for n in [
+            None,
+            Some(Node::Light(0)),
+            Some(Node::Camera),
+            Some(Node::Shapes),
+            Some(sh(&[9])),
+        ] {
+            assert_eq!(place(&d, n.as_ref()), Place::End, "{n:?}");
+        }
+    }
+
+    #[test]
+    fn place_takes_the_outermost_csg() {
+        let mut d = scene();
+        wrap(&mut d, &sh(&[2]), Wrap::Csg).unwrap();
+        assert_eq!(place(&d, Some(&sh(&[2, 0, 1]))), Place::After(vec![2]));
+    }
+
+    #[test]
+    fn a_copy_goes_right_after_its_shape() {
+        let mut d = scene();
+        assert_eq!(duplicate(&mut d, &sh(&[0])), Ok(sh(&[1])));
+        assert_eq!(d.shapes.len(), 4);
+        assert_eq!(d.shapes[1].transform, d.shapes[0].transform);
+        assert_eq!(kind(&d, &[1]), ShapeKind::Sphere);
+        let mut d = scene();
+        assert_eq!(duplicate(&mut d, &sh(&[1, 0])), Ok(sh(&[1, 1])));
+        assert_eq!(children_len(&d, &[1]), 3);
+        assert_eq!(kind(&d, &[1, 1]), ShapeKind::Cube);
+    }
+
+    #[test]
+    fn a_groups_copy_goes_after_it() {
+        let mut d = scene();
+        assert_eq!(duplicate(&mut d, &sh(&[1])), Ok(sh(&[2])));
+        assert_eq!(children_len(&d, &[1]), 2);
+        assert_eq!(children_len(&d, &[2]), 2);
+    }
+
+    #[test]
+    fn a_csg_sides_copy_goes_after_the_csg() {
+        let mut d = scene();
+        assert_eq!(duplicate(&mut d, &sh(&[2, 1])), Ok(sh(&[3])));
+        assert_eq!(kind(&d, &[3]), ShapeKind::Sphere);
+    }
+
+    #[test]
+    fn a_lights_copy_goes_at_the_end() {
+        let mut d = scene();
+        assert_eq!(duplicate(&mut d, &Node::Light(0)), Ok(Node::Light(2)));
+        assert_eq!(light_count(&d), 3);
+    }
+
+    #[test]
+    fn only_shapes_and_lights_can_be_duplicated() {
+        for node in [
+            Node::Camera,
+            Node::Shapes,
+            Node::Lights,
+            sh(&[9]),
+            Node::Light(5),
+        ] {
+            let mut d = scene();
+            let before = d.clone();
+            assert_eq!(
+                duplicate(&mut d, &node),
+                Err("select a shape or light to duplicate".to_string()),
+                "{node:?}"
+            );
+            assert!(same(&d, &before));
+        }
+    }
+
+    #[test]
+    fn flipping_red_twice_gives_it_back() {
+        let once = flip_red([0.8, 0.5, 0.1]);
+        assert!((once[0] - 0.2).abs() < 1e-12);
+        assert_eq!(&once[1..], &[0.5, 0.1]);
+        assert!((flip_red(once)[0] - 0.8).abs() < 1e-12);
+        assert_eq!(flip_red([1.5, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        assert_eq!(flip_red([-0.5, 0.0, 0.0]), [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_copy_without_colour_turns_cyan() {
+        let mut d = scene();
+        duplicate(&mut d, &sh(&[0])).unwrap();
+        assert_eq!(
+            d.shapes[1].material.as_ref().and_then(|m| m.color),
+            Some([0.0, 1.0, 1.0])
+        );
+        assert!(d.shapes[0].material.is_none());
+    }
+
+    #[test]
+    fn every_shape_in_a_copied_csg_is_flipped() {
+        let mut d = scene();
+        duplicate(&mut d, &sh(&[2])).unwrap();
+        for p in [&[3, 0, 0][..], &[3, 1][..]] {
+            let c = shape_at(&d, p)
+                .unwrap()
+                .material
+                .as_ref()
+                .and_then(|m| m.color);
+            assert_eq!(c, Some([0.0, 1.0, 1.0]), "{p:?}");
+        }
+        assert!(shape_at(&d, &[3]).unwrap().material.is_none());
+        assert!(shape_at(&d, &[3, 0]).unwrap().material.is_none());
+    }
+
+    #[test]
+    fn a_groups_own_material_is_the_one_flipped() {
+        let mut d = scene();
+        d.shapes[1].material = Some(MaterialDescription {
+            color: Some([1.0, 0.0, 0.0]),
+            ..Default::default()
+        });
+        duplicate(&mut d, &sh(&[1])).unwrap();
+        let color = |p: &[usize]| {
+            shape_at(&d, p)
+                .unwrap()
+                .material
+                .as_ref()
+                .and_then(|m| m.color)
+        };
+        assert_eq!(color(&[2]), Some([0.0, 0.0, 0.0]));
+        assert_eq!(color(&[2, 0]), None);
+        assert_eq!(color(&[2, 1]), None);
     }
 
     fn folds(nodes: &[Node]) -> HashSet<Node> {
