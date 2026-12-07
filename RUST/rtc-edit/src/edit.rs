@@ -19,37 +19,11 @@ pub enum Item {
     Light,
 }
 
-impl Item {
-    /// The item an "add" key names.
-    pub fn from_key(c: char) -> Option<Item> {
-        match c {
-            's' => Some(Item::Sphere),
-            'c' => Some(Item::Cube),
-            'p' => Some(Item::Plane),
-            'y' => Some(Item::Cylinder),
-            'o' => Some(Item::Cone),
-            'l' => Some(Item::Light),
-            _ => None,
-        }
-    }
-}
-
 /// What `w` wraps the selected shape in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wrap {
     Group,
     Csg,
-}
-
-impl Wrap {
-    /// The wrap a key after `w` names: `g` group, `c` CSG.
-    pub fn from_key(c: char) -> Option<Wrap> {
-        match c {
-            'g' => Some(Wrap::Group),
-            'c' => Some(Wrap::Csg),
-            _ => None,
-        }
-    }
 }
 
 /// The sphere Add Sphere makes, also a new CSG's right side.
@@ -643,23 +617,6 @@ mod tests {
         assert_eq!(d.lights.unwrap()[2], point_light());
     }
 
-    #[test]
-    fn item_keys() {
-        let keys: Vec<_> = "scpyol".chars().map(Item::from_key).collect();
-        assert_eq!(
-            keys,
-            [
-                Some(Item::Sphere),
-                Some(Item::Cube),
-                Some(Item::Plane),
-                Some(Item::Cylinder),
-                Some(Item::Cone),
-                Some(Item::Light),
-            ]
-        );
-        assert_eq!(Item::from_key('x'), None);
-    }
-
     fn grey_sphere() -> ShapeDescription {
         let mut d = scene();
         d.shapes.clear();
@@ -765,13 +722,6 @@ mod tests {
         let mut f = folds(&others);
         nest(&mut f, &[1]);
         assert_eq!(f, folds(&others));
-    }
-
-    #[test]
-    fn wrap_keys() {
-        assert_eq!(Wrap::from_key('g'), Some(Wrap::Group));
-        assert_eq!(Wrap::from_key('c'), Some(Wrap::Csg));
-        assert_eq!(Wrap::from_key('s'), None);
     }
 
     #[test]

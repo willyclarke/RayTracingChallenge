@@ -54,13 +54,17 @@ pub fn chips(modifiers: Modifiers, code: Code) -> Vec<Chip> {
     .map(|(_, s)| Chip::Modifier(s))
     .collect();
     chips.push(Chip::Key(match code {
+        Code::KeyC => "C",
         Code::KeyD => "D",
+        Code::KeyG => "G",
         Code::KeyK => "K",
         Code::KeyL => "L",
         Code::KeyN => "N",
         Code::KeyO => "O",
+        Code::KeyP => "P",
         Code::KeyR => "R",
         Code::KeyS => "S",
+        Code::KeyY => "Y",
         Code::KeyZ => "Z",
         Code::Backspace => "⌫",
         _ => "…",
@@ -95,51 +99,25 @@ pub fn sections() -> Vec<Section> {
         group(
             "Tree",
             vec![
+                entry(&[K("↑"), W("/"), K("↓")], "select the previous or next row"),
                 entry(
-                    &[K("↑"), W("/"), K("↓"), W("or"), K("k"), W("/"), K("j")],
-                    "select the previous or next row",
-                ),
-                entry(
-                    &[K("←"), W("or"), K("h"), W(","), K("→"), W("or"), K("l")],
+                    &[K("←"), W("/"), K("→")],
                     "fold or unfold the selected item",
                 ),
                 entry(&[K("Enter")], "shade the item's first box"),
-                entry(
-                    &[
-                        K("a"),
-                        W("then"),
-                        K("s"),
-                        K("c"),
-                        K("p"),
-                        K("y"),
-                        K("o"),
-                        K("l"),
-                    ],
-                    "add a sphere, cube, plane, cylinder, cone or light",
-                ),
-                entry(&[K("d"), K("d")], "delete the selected shape or light"),
-                entry(&[K("y"), K("y")], "duplicate the selected shape or light"),
-                entry(
-                    &[K("w"), W("then"), K("g"), K("c")],
-                    "put the selected shape in a new group or CSG",
-                ),
             ],
         ),
         group(
             "Shaded box",
             vec![
+                entry(&[K("arrows")], "move the shading"),
+                entry(&[K("Enter")], "edit it, with the cursor at the end"),
+                entry(&[W("type")], "replace its value and edit it"),
+                entry(&[K("⌫")], "empty it, if the box may be empty"),
                 entry(
-                    &[K("arrows"), W("or"), K("h"), K("j"), K("k"), K("l")],
-                    "move the shading",
+                    &[K("Esc")],
+                    "on a red box, put the scene's value back; else back to the tree",
                 ),
-                entry(
-                    &[K("Enter"), W(","), K("i")],
-                    "edit it, with the cursor at the end or the start",
-                ),
-                entry(&[K("c")], "empty it and edit it"),
-                entry(&[K("x")], "empty it, if the box may be empty"),
-                entry(&[K("u")], "put the scene's value back, clearing a red box"),
-                entry(&[K("Esc")], "back to the tree"),
             ],
         ),
         group(
@@ -151,13 +129,10 @@ pub fn sections() -> Vec<Section> {
         ),
         group(
             "Anywhere",
-            vec![
-                entry(
-                    &[K("Tab"), W(","), M("⇧"), K("Tab")],
-                    "edit the next or previous box",
-                ),
-                entry(&[], "the letters act only with no modifier held"),
-            ],
+            vec![entry(
+                &[K("Tab"), W(","), M("⇧"), K("Tab")],
+                "edit the next or previous box",
+            )],
         ),
     ];
     // By hand from rtc-metal's src/window.rs; keep it in step.
@@ -308,44 +283,23 @@ mod tests {
     }
 
     #[test]
-    fn the_tree_lists_the_wrap_keys() {
-        let tree = sections()
+    fn the_editors_keys_have_no_plain_letters() {
+        for section in sections()
             .into_iter()
-            .flat_map(|s| s.groups)
-            .find(|g| g.title == "Tree")
-            .unwrap();
-        let wrap = tree
-            .entries
-            .iter()
-            .find(|e| e.chips.first() == Some(&Chip::Key("w")))
-            .unwrap();
-        assert_eq!(
-            wrap.chips,
-            [
-                Chip::Key("w"),
-                Chip::Word("then"),
-                Chip::Key("g"),
-                Chip::Key("c")
-            ]
-        );
-        assert_eq!(wrap.text, "put the selected shape in a new group or CSG");
-    }
-
-    #[test]
-    fn every_letter_the_help_names_reaches_the_editor() {
-        for section in sections() {
-            for group in section.groups {
-                if group.title != "Tree" && group.title != "Shaded box" {
-                    continue;
-                }
-                for entry in group.entries {
-                    for chip in entry.chips {
+            .filter(|s| ["Menu commands", "Editor keys"].contains(&s.title))
+        {
+            for group in &section.groups {
+                for entry in &group.entries {
+                    // A letter right after a modifier chip is a Cmd key.
+                    for (i, chip) in entry.chips.iter().enumerate() {
                         if let Chip::Key(k) = chip
-                            && k.len() == 1
+                            && k.chars().count() == 1
+                            && k.chars().all(|c| c.is_ascii_alphabetic())
                         {
                             assert!(
-                                crate::windows::PLAIN_KEYS.contains(&k),
-                                "{k} ({})",
+                                i > 0 && matches!(entry.chips[i - 1], Chip::Modifier(_)),
+                                "{k} in {} ({})",
+                                group.title,
                                 entry.text
                             );
                         }
@@ -353,21 +307,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_tree_lists_the_duplicate_keys() {
-        let tree = sections()
-            .into_iter()
-            .flat_map(|s| s.groups)
-            .find(|g| g.title == "Tree")
-            .unwrap();
-        let dup = tree
-            .entries
-            .iter()
-            .find(|e| e.chips == [Chip::Key("y"), Chip::Key("y")])
-            .expect("a y y entry");
-        assert_eq!(dup.text, "duplicate the selected shape or light");
     }
 
     #[test]

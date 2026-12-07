@@ -12,6 +12,7 @@ use iced::futures::{Stream, StreamExt};
 use iced::widget::operation;
 use iced::widget::{
     Column, Row, button, checkbox, column, container, row, scrollable, space, text, text_input,
+    tooltip,
 };
 use iced::{Element, Font, Length, Point, Rectangle, Size, Subscription, Task, keyboard, window};
 use muda::MenuEvent;
@@ -27,6 +28,7 @@ use rtc_edit::finder;
 use rtc_edit::follow::Follower;
 use rtc_edit::help;
 use rtc_edit::history::{Group, History};
+use rtc_edit::keys::{self, ShadedAction, ShadedKey, shaded_key};
 use rtc_edit::menu::{self, Command, Menus, State};
 use rtc_edit::paths::{SCENE_EXTENSIONS, dir_of, panel_dir, rebase, save_as_name, scene_name};
 use rtc_edit::preview::Preview;
@@ -111,9 +113,6 @@ struct Editor {
     /// The focal blur that emptying the selected camera's f-number removed,
     /// so retyping one brings its focal distance and samples back.
     removed_blur: Option<FocalBlur>,
-    /// A key waiting for its second: `a` for the item to add, `d` for a
-    /// second `d` that deletes.
-    pending: Option<char>,
     /// The window's outer top-left and inner size, in points from the main
     /// screen's top-left; each viewer starts at its top-right corner.
     frame: Rectangle,
@@ -175,6 +174,8 @@ enum Message {
     /// Enter no box took.
     Enter,
     /// A plain character no box took: h j k l i c x u a d s p y o.
+    /// ⌫ with no box taking it.
+    Backspace,
     Key(char),
     /// Add an item next to the selected one.
     Add(Item),
@@ -282,7 +283,6 @@ fn boot() -> (Editor, Task<Message>) {
         left: None,
         editing: None,
         removed_blur: None,
-        pending: None,
         frame,
         share: None,
         live: false,
@@ -411,7 +411,6 @@ impl Editor {
         self.left = None;
         self.editing = None;
         self.removed_blur = None;
-        self.pending = None;
         self.unsaved = false;
         self.unloaded = false;
         self.history.clear(&self.desc);
@@ -661,65 +660,23 @@ impl Editor {
         }
     }
 
-    /// A plain character no box took: the second key of `a` or `d`, else a
-    /// move, a letter for the shaded box, or the first key of `a` or `d`.
+    /// A typed character no box took: on a shaded box it starts editing,
+    /// the box's text replaced by it; anywhere else it does nothing.
     fn key(&mut self, c: char) -> Task<Message> {
-        match self.pending.take() {
-            Some('a') => {
-                match Item::from_key(c) {
-                    Some(item) => self.add_item(item),
-                    None => self.status.clear(),
-                }
-                return Task::none();
+        let Some(field) = self.left.filter(|_| self.editing.is_none()) else {
+            return Task::none();
+        };
+        match shaded_key(
+            ShadedKey::Char(c),
+            self.errors.contains_key(&field),
+            self.read_only(field),
+        ) {
+            ShadedAction::EditWith(c) => {
+                self.edit_as(field, c.to_string(), "change");
+                self.start_editing(field)
             }
-            Some('d') => {
-                if c == 'd' {
-                    self.delete_selected();
-                }
-                return Task::none();
-            }
-            Some('y') => {
-                if c == 'y' {
-                    self.duplicate_selected();
-                }
-                return Task::none();
-            }
-            Some('w') => {
-                match Wrap::from_key(c) {
-                    Some(how) => self.wrap_selected(how),
-                    None => self.status.clear(),
-                }
-                return Task::none();
-            }
-            _ => {}
+            _ => Task::none(),
         }
-        match c {
-            'h' => self.arrow(-1, 0),
-            'l' => self.arrow(1, 0),
-            'k' => self.arrow(0, -1),
-            'j' => self.arrow(0, 1),
-            'i' | 'c' | 'x' | 'u' => return self.letter(c),
-            'a' | 'd' | 'w' | 'y' if self.left.is_none() && self.editing.is_none() => {
-                if c == 'a' {
-                    self.pending = Some('a');
-                    self.status = format!(
-                        "{}: s sphere  c cube  p plane  y cylinder  o cone  l light",
-                        self.add_hint()
-                    );
-                } else if c == 'y' {
-                    if self.selected.is_some() {
-                        self.pending = Some('y');
-                    }
-                } else if c == 'w' {
-                    self.pending = Some('w');
-                    self.status = "wrap: g group  c csg".into();
-                } else if self.selected.is_some() {
-                    self.pending = Some('d');
-                }
-            }
-            _ => {}
-        }
-        Task::none()
     }
 
     /// Add `item` next to the selected one and select it, unfolding what
@@ -741,8 +698,8 @@ impl Editor {
         self.unloaded = true;
     }
 
-    /// Where `a` will put a new shape, as the status line says it: `add into
-    /// group — pips`, `add after sphere`, `add at the end`.
+    /// Where a new shape will go, shown under the tree and on the + buttons:
+    /// `new shapes go into group — pips`, `… after sphere`, `… at the end`.
     fn add_hint(&self) -> String {
         let label = |path: &[usize]| {
             rows(&self.desc, &HashSet::new())
@@ -752,9 +709,9 @@ impl Editor {
                 .unwrap_or_else(|| "item".into())
         };
         match edit::place(&self.desc, self.selected.as_ref()) {
-            Place::Into(p) => format!("add into {}", label(&p)),
-            Place::After(p) => format!("add after {}", label(&p)),
-            Place::End => "add at the end".into(),
+            Place::Into(p) => format!("new shapes go into {}", label(&p)),
+            Place::After(p) => format!("new shapes go after {}", label(&p)),
+            Place::End => "new shapes go at the end".into(),
         }
     }
 
@@ -845,41 +802,29 @@ impl Editor {
         }
     }
 
-    /// i, c, x or u on the shaded box.
-    fn letter(&mut self, c: char) -> Task<Message> {
-        let (Some(field), Some(node)) = (self.left, &self.selected) else {
-            return Task::none();
+    /// Whether `field` is read-only: while following, the viewer writes the
+    /// camera's `from`.
+    fn read_only(&self, field: Field) -> bool {
+        self.follower.following() && matches!(field, Field::CameraFrom(_))
+    }
+
+    /// ⌫ on the shaded `field`: empty it if the box may be empty; one that
+    /// needs a value stays as it is.
+    fn empty_box(&mut self, field: Field) {
+        let Some(node) = self.selected.clone() else {
+            return;
         };
-        match c {
-            'i' => self
-                .start_editing(field)
-                .chain(operation::move_cursor_to_front(box_id(field))),
-            'c' => {
-                self.edit_as(field, String::new(), "change");
-                self.start_editing(field)
+        let before = self.desc.clone();
+        if set_remembering(&mut self.desc, &node, field, "", &mut self.removed_blur).is_ok() {
+            if self.desc != before {
+                let label = format!("empty {}", row_label(field));
+                self.history.record(&before, Group::Once, &label);
             }
-            'x' => {
-                // Only a box that may be empty; one that needs a number stays.
-                let before = self.desc.clone();
-                if set_remembering(&mut self.desc, node, field, "", &mut self.removed_blur).is_ok()
-                {
-                    if self.desc != before {
-                        let label = format!("empty {}", row_label(field));
-                        self.history.record(&before, Group::Once, &label);
-                    }
-                    self.texts.insert(field, String::new());
-                    self.errors.remove(&field);
-                    self.unsaved = true;
-                    self.unloaded = true;
-                    self.refresh_camera(Some(field));
-                }
-                Task::none()
-            }
-            'u' => {
-                self.reset(field);
-                Task::none()
-            }
-            _ => Task::none(),
+            self.texts.insert(field, String::new());
+            self.errors.remove(&field);
+            self.unsaved = true;
+            self.unloaded = true;
+            self.refresh_camera(Some(field));
         }
     }
 
@@ -1253,9 +1198,6 @@ fn dir_for(path: Option<&Path>) -> PathBuf {
     }
 }
 
-/// `Message::Key` for a key that does nothing but cancel a wait for a second one.
-const OTHER: char = '\0';
-
 fn update(e: &mut Editor, message: Message) -> Task<Message> {
     // Route a window's key or click first, so one dropped in help doesn't
     // end a wait for a second key.
@@ -1360,27 +1302,6 @@ fn menu_message(command: Command, following: bool) -> Message {
 }
 
 fn handle(e: &mut Editor, message: Message) -> Task<Message> {
-    // Anything but a key, Cmd or a focus answer ends a wait for a second key;
-    // Esc only does that.
-    if !matches!(
-        message,
-        Message::Key(_)
-            | Message::Command(_)
-            | Message::Focused(..)
-            | Message::Window(..)
-            | Message::ViewerExited(_)
-            | Message::Camera(_)
-            | Message::CameraLost(_)
-            | Message::MenuEvent(_)
-    ) && let Some(waiting) = e.pending.take()
-    {
-        if waiting == 'a' || waiting == 'w' {
-            e.status.clear();
-        }
-        if matches!(message, Message::Escape(_)) {
-            return Task::none();
-        }
-    }
     match message {
         Message::Select(node) => e.select(node),
         Message::Toggle(node) => {
@@ -1522,7 +1443,26 @@ fn handle(e: &mut Editor, message: Message) -> Task<Message> {
             }
             e.left = e.editing.take();
         }
-        Message::Escape(false) => e.left = None,
+        Message::Escape(false) => match e.left {
+            Some(field)
+                if shaded_key(
+                    ShadedKey::Escape,
+                    e.errors.contains_key(&field),
+                    e.read_only(field),
+                ) == ShadedAction::Reset =>
+            {
+                e.reset(field)
+            }
+            _ => e.left = None,
+        },
+        Message::Backspace => {
+            if let Some(field) = e.left.filter(|_| e.editing.is_none())
+                && shaded_key(ShadedKey::Backspace, false, e.read_only(field))
+                    == ShadedAction::Empty
+            {
+                e.empty_box(field);
+            }
+        }
         Message::Clicked(taken) => {
             if taken {
                 e.left = None;
@@ -1623,16 +1563,20 @@ fn key_message(event: iced::Event, status: iced::event::Status) -> Option<Messag
             Named::ArrowRight => Some(Message::Move(1, 0)),
             Named::ArrowUp => Some(Message::Move(0, -1)),
             Named::ArrowDown => Some(Message::Move(0, 1)),
-            Named::Shift | Named::Control | Named::Alt | Named::Super | Named::Meta => None,
-            // Any other key only cancels a wait for a second key.
-            _ => Some(Message::Key(OTHER)),
+            Named::Backspace => Some(Message::Backspace),
+            _ => None,
         },
-        keyboard::Key::Character(c) if ignored && !modifiers.command() => match c.as_str() {
-            k if modifiers.is_empty() && windows::PLAIN_KEYS.contains(&k) => {
-                c.chars().next().map(Message::Key)
-            }
-            _ => Some(Message::Key(OTHER)),
-        },
+        keyboard::Key::Character(c)
+            if ignored
+                && keys::is_typing(
+                    modifiers.shift(),
+                    modifiers.command(),
+                    modifiers.control(),
+                    modifiers.alt(),
+                ) =>
+        {
+            c.chars().next().map(Message::Key)
+        }
         _ => None,
     }
 }
@@ -1775,10 +1719,17 @@ fn editor_view(e: &Editor) -> Element<'_, Message> {
         .selected
         .as_ref()
         .is_some_and(|n| edit::can_delete(&e.desc, n).is_ok());
+    let hint = e.add_hint();
     let add = |label: &'static str, item| {
-        button(text(label).size(13))
-            .on_press(Message::Add(item))
-            .padding([2, 8])
+        tooltip(
+            button(text(label).size(13))
+                .on_press(Message::Add(item))
+                .padding([2, 8]),
+            container(text(hint.clone()).size(12))
+                .padding([2, 6])
+                .style(container::rounded_box),
+            tooltip::Position::Bottom,
+        )
     };
     let can_wrap = matches!(e.selected, Some(Node::Shape(_)));
     let wrap = |label: &'static str, how| {
@@ -1805,7 +1756,12 @@ fn editor_view(e: &Editor) -> Element<'_, Message> {
     column![
         container(bar).padding([4, 8]),
         row![
-            container(scrollable(tree)).width(260).padding(8),
+            container(column![
+                scrollable(tree).height(Length::Fill),
+                text(hint.clone()).size(12),
+            ])
+            .width(260)
+            .padding(8),
             container(scrollable(inspector).width(Length::Fill))
                 .width(Length::Fill)
                 .padding(8),
@@ -1860,8 +1816,7 @@ fn boxes<'a>(e: &'a Editor, node: &Node) -> Element<'a, Message> {
             .on_submit(Message::Submit(field))
             .id(box_id(field))
             .size(13);
-        // While following, the viewer writes `from`; its boxes are read-only.
-        let input = if e.follower.following() && matches!(field, Field::CameraFrom(_)) {
+        let input = if e.read_only(field) {
             input
         } else {
             input

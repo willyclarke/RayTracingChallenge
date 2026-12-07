@@ -8,6 +8,7 @@ pub mod finder;
 pub mod follow;
 pub mod help;
 pub mod history;
+pub mod keys;
 pub mod menu;
 pub mod paths;
 pub mod preview;

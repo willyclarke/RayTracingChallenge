@@ -90,15 +90,22 @@ pub fn fields(desc: &SceneDescription, node: &Node) -> Vec<(Field, String)> {
 
 fn camera_fields(c: &CameraDescription) -> Vec<(Field, String)> {
     let mut out = vec![];
-    for a in 0..3 {
-        out.push((Field::CameraFrom(a), number(c.from[a])));
-    }
-    for a in 0..3 {
-        out.push((Field::CameraTo(a), number(c.to[a])));
-    }
-    for a in 0..3 {
-        out.push((Field::CameraUp(a), number(c.up[a])));
-    }
+    out.extend(
+        c.from
+            .iter()
+            .enumerate()
+            .map(|(a, v)| (Field::CameraFrom(a), number(*v))),
+    );
+    out.extend(
+        c.to.iter()
+            .enumerate()
+            .map(|(a, v)| (Field::CameraTo(a), number(*v))),
+    );
+    out.extend(
+        c.up.iter()
+            .enumerate()
+            .map(|(a, v)| (Field::CameraUp(a), number(*v))),
+    );
     out.push((Field::FieldOfView, number(degrees(c.field_of_view))));
     out.push((Field::Width, c.width.to_string()));
     out.push((Field::Height, c.height.to_string()));
@@ -197,15 +204,24 @@ fn parse_operation(text: &str) -> Result<CsgOp, String> {
 fn trs_fields(transform: &[rtc_rust::scene::TransformOp]) -> Vec<(Field, String)> {
     let mut out = vec![];
     if let Some(t) = Trs::from_ops(transform) {
-        for a in 0..3 {
-            out.push((Field::Position(a), number(t.translate[a])));
-        }
-        for a in 0..3 {
-            out.push((Field::Rotation(a), number(degrees(t.rotate[a]))));
-        }
-        for a in 0..3 {
-            out.push((Field::Scale(a), number(t.scale[a])));
-        }
+        out.extend(
+            t.translate
+                .iter()
+                .enumerate()
+                .map(|(a, v)| (Field::Position(a), number(*v))),
+        );
+        out.extend(
+            t.rotate
+                .iter()
+                .enumerate()
+                .map(|(a, v)| (Field::Rotation(a), number(degrees(*v)))),
+        );
+        out.extend(
+            t.scale
+                .iter()
+                .enumerate()
+                .map(|(a, v)| (Field::Scale(a), number(*v))),
+        );
     }
     out
 }
