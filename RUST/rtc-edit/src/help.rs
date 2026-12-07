@@ -54,13 +54,17 @@ pub fn chips(modifiers: Modifiers, code: Code) -> Vec<Chip> {
     .map(|(_, s)| Chip::Modifier(s))
     .collect();
     chips.push(Chip::Key(match code {
+        Code::KeyC => "C",
         Code::KeyD => "D",
+        Code::KeyG => "G",
         Code::KeyK => "K",
         Code::KeyL => "L",
         Code::KeyN => "N",
         Code::KeyO => "O",
+        Code::KeyP => "P",
         Code::KeyR => "R",
         Code::KeyS => "S",
+        Code::KeyY => "Y",
         Code::KeyZ => "Z",
         Code::Backspace => "⌫",
         _ => "…",

@@ -134,6 +134,7 @@ pub fn label(command: Command) -> &'static str {
 pub fn key(command: Command) -> Option<(Modifiers, Code)> {
     let cmd = Modifiers::META;
     let shift = Modifiers::META | Modifiers::SHIFT;
+    let opt = Modifiers::META | Modifiers::ALT;
     match command {
         Command::New => Some((cmd, Code::KeyN)),
         Command::Open => Some((cmd, Code::KeyO)),
@@ -146,11 +147,17 @@ pub fn key(command: Command) -> Option<(Modifiers, Code)> {
         Command::Load => Some((cmd, Code::KeyL)),
         Command::StartViewer => Some((cmd, Code::KeyR)),
         Command::Keep => Some((cmd, Code::KeyK)),
+        Command::Add(Item::Sphere) => Some((opt, Code::KeyS)),
+        Command::Add(Item::Cube) => Some((opt, Code::KeyC)),
+        Command::Add(Item::Plane) => Some((opt, Code::KeyP)),
+        Command::Add(Item::Cylinder) => Some((opt, Code::KeyY)),
+        Command::Add(Item::Cone) => Some((opt, Code::KeyO)),
+        Command::Add(Item::Light) => Some((opt, Code::KeyL)),
+        Command::Wrap(Wrap::Group) => Some((cmd, Code::KeyG)),
+        Command::Wrap(Wrap::Csg) => Some((opt, Code::KeyG)),
         // macOS keeps Cmd-? for its own Help-menu search, which finds this
         // item; a key of ours would never arrive.
-        Command::Add(_)
-        | Command::Wrap(_)
-        | Command::Follow
+        Command::Follow
         | Command::Help
         | Command::ReportIssue
         | Command::OpenRecent(_)
@@ -448,7 +455,7 @@ mod tests {
             assert_eq!(id(c), id_);
             assert_eq!(command(id_), Some(c));
             assert_eq!(label(c), label_);
-            assert_eq!(key(c), None);
+            assert!(key(c).is_some());
             assert_eq!(menu_of(c), "Scene");
         }
         let at = ALL
@@ -470,6 +477,48 @@ mod tests {
     }
 
     #[test]
+    fn adding_and_wrapping_have_mac_keys() {
+        let opt = Modifiers::META | Modifiers::ALT;
+        for (item, code) in [
+            (Item::Sphere, Code::KeyS),
+            (Item::Cube, Code::KeyC),
+            (Item::Plane, Code::KeyP),
+            (Item::Cylinder, Code::KeyY),
+            (Item::Cone, Code::KeyO),
+            (Item::Light, Code::KeyL),
+        ] {
+            assert_eq!(key(Command::Add(item)), Some((opt, code)), "{item:?}");
+        }
+        assert_eq!(
+            key(Command::Wrap(Wrap::Group)),
+            Some((Modifiers::META, Code::KeyG))
+        );
+        assert_eq!(key(Command::Wrap(Wrap::Csg)), Some((opt, Code::KeyG)));
+    }
+
+    #[test]
+    fn no_two_commands_share_a_key_and_none_is_the_systems() {
+        let keys: Vec<_> = ALL.iter().filter_map(|&c| key(c)).collect();
+        for (i, k) in keys.iter().enumerate() {
+            assert!(!keys[i + 1..].contains(k), "{k:?} twice");
+        }
+        let cmd = Modifiers::META;
+        let opt = cmd | Modifiers::ALT;
+        for taken in [
+            (cmd, Code::KeyH),
+            (cmd, Code::KeyM),
+            (cmd, Code::KeyQ),
+            (cmd, Code::KeyW),
+            (cmd, Code::Comma),
+            (cmd, Code::Space),
+            (opt, Code::Escape),
+            (opt, Code::KeyD),
+        ] {
+            assert!(!keys.contains(&taken), "{taken:?} is the system's");
+        }
+    }
+
+    #[test]
     fn labels_and_keys_are_the_menus() {
         let cmd = Modifiers::META;
         let shift = Modifiers::META | Modifiers::SHIFT;
@@ -480,7 +529,10 @@ mod tests {
         assert_eq!(key(Command::Redo), Some((shift, Code::KeyZ)));
         assert_eq!(key(Command::Delete), Some((cmd, Code::Backspace)));
         assert_eq!(label(Command::Add(Item::Cone)), "Add Cone");
-        assert_eq!(key(Command::Add(Item::Cone)), None);
+        assert_eq!(
+            key(Command::Add(Item::Cone)),
+            Some((Modifiers::META | Modifiers::ALT, Code::KeyO))
+        );
         assert_eq!(label(Command::Load), "Load Edits");
         assert_eq!(key(Command::StartViewer), Some((cmd, Code::KeyR)));
         assert_eq!(label(Command::Follow), "Follow the Viewer");
