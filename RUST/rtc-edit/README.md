@@ -27,6 +27,7 @@ The editor grows in milestones:
 - **33 (done):** `.rtc` scene files, opened from Finder.
 - **34 (done):** groups and CSGs: wrap a shape in one, move it, choose the operation.
 - **35 (done):** Duplicate, and the status line names where `a` adds.
+- **36 (done):** one keyboard scheme, the Mac's: menu keys for adding and wrapping, no plain letter keys.
 
 Planned: the viewer's samples and traversal; importing a scene into the current one as a
 group (File ▸ Import Scene…).
@@ -110,9 +111,9 @@ The menu bar holds every command, with its key; an item that can't act is greyed
 | Edit | Undo, Redo | Cmd-Z, Cmd-Shift-Z | undo, redo (see Undo); greyed with nothing to undo or redo |
 | Edit | Delete | Cmd-Delete | delete the selected shape or light; greyed when it can't go, or while a box is shaded or edited |
 | Edit | Duplicate | Cmd-D | copy the selected shape or light in place, its red flipped (see Duplicate); greyed while a box is shaded or edited |
-| Scene | Add Sphere … Add Light | | add a sphere, cube, plane, cylinder, cone or light (see Adding and deleting) |
-| Scene | Group | | put the selected shape in a new group (see Groups and CSG) |
-| Scene | Make CSG | | make the selected shape the left side of a new difference, a sphere on the right |
+| Scene | Add Sphere … Add Light | Cmd-Option-S, C, P, Y, O, L | add a sphere, cube, plane, cylinder, cone or light (see Adding and deleting) |
+| Scene | Group | Cmd-G | put the selected shape in a new group (see Groups and CSG) |
+| Scene | Make CSG | Cmd-Option-G | make the selected shape the left side of a new difference, a sphere on the right |
 | Viewer | Load Edits | Cmd-L | load the edits into the viewer; greyed with no viewer |
 | Viewer | Start Viewer | Cmd-R | start the viewer again after closing it; greyed while one runs |
 | Viewer | Follow the Viewer | | tick or untick follow (see below); greyed with no viewer |
@@ -199,34 +200,29 @@ empty box removes the comment; a comment that isn't text gets no box and stays a
 Help ▸ RTC Edit Help (Cmd-?, then Enter on the item) shows these keys, the menus, the viewer's mouse and keys and the
 command line in a window of its own; Esc closes it.
 
-The keyboard works in three places: the tree, a shaded box, and a box being edited. The
-letters only act with no modifier held, so Cmd-L stays Load.
+The keyboard is the Mac's: every command with a key is in a menu, and there are no plain
+letter keys. Besides the menus' keys, the keyboard works in three places: the tree, a shaded
+box, and a box being edited.
 
 | where | key | does |
 |---|---|---|
-| tree | ↑/↓ or k/j | select the previous or next row |
-| tree | ← or h, → or l | fold or unfold the selected item |
+| tree | ↑/↓ | select the previous or next row |
+| tree | ←/→ | fold or unfold the selected item |
 | tree | Enter | shade the item's first box |
-| shaded box | arrows or h/j/k/l | move the shading; it stops at the edges |
-| shaded box | Enter, i | edit it, with the cursor at the end or the start |
-| shaded box | c | empty it and edit it |
-| shaded box | x | empty it, if the box may be empty |
-| shaded box | u | put the scene's value back, clearing a red box |
-| shaded box | Esc | back to the tree |
+| shaded box | arrows | move the shading; it stops at the edges |
+| shaded box | Enter | edit it, with the cursor at the end |
+| shaded box | type | replace its value with what you type, and edit it |
+| shaded box | ⌫ | empty it, if the box may be empty |
+| shaded box | Esc | on a red box, put the scene's value back; else back to the tree |
 | editing | Enter or Esc | leave the box, shaded; Esc on a red box also puts the scene's value back |
 | anywhere | Tab, Shift-Tab | edit the next or previous box |
-| tree | a, then s c p y o l | add a sphere, cube, plane, cylinder, cone or light; any other key cancels |
-| tree | d d | delete the selected shape or light |
-| tree | y y | duplicate the selected shape or light |
-| tree | w, then g c | put the selected shape in a new group or CSG; any other key cancels |
 
 ## Adding and deleting
 
 The button bar above the tree and the Scene menu add a sphere, cube, plane, cylinder, cone or
-light, and the Delete button and Edit ▸ Delete delete the selected item. `a` then a letter does
-the same from the keyboard (`a` shows in the status line where the shape will go, `add into
-group — pips`, `add after sphere` or `add at the end`, and the letters), and `d d` or Cmd-Delete
-deletes. The keys work with no box shaded or edited.
+light (Cmd-Option-S, C, P, Y, O, L), and the Delete button and Edit ▸ Delete (Cmd-Delete)
+delete the selected item. A line under the tree, and the + buttons' tooltips, say where a new
+shape will go: `new shapes go into group — pips`, `… after sphere` or `… at the end`.
 
 A new shape goes at the end of a selected group, else right after the selected shape; inside a
 CSG it goes after the CSG, whose two shapes are fixed. With nothing selected it goes at the end of
@@ -239,19 +235,19 @@ headings can't be deleted.
 
 ## Duplicate
 
-Edit ▸ Duplicate (Cmd-D, `y y`) copies the selected shape or light and selects the copy. A
+Edit ▸ Duplicate (Cmd-D) copies the selected shape or light and selects the copy. A
 shape's copy goes right after it (a group's after the group, a CSG side's after the CSG); a
 light's at the end of the lights. The copy sits exactly where the original is, with the red of
 its color flipped, `1 − red`, so it is easy to tell apart: grey 0.8 becomes 0.2, and a shape
 with no color (white) turns cyan. Duplicating the copy gives the original color back. In a
 copied group or CSG every shape inside is flipped, or the group's or CSG's own material when
-it has one, since that one replaces theirs. A die's pips: make one pip, then `y y` and
+it has one, since that one replaces theirs. A die's pips: make one pip, then Cmd-D and
 move each copy.
 
 ## Groups and CSG
 
-`+ group` (Scene ▸ Group, `w g`) puts the selected shape in a new group, in its place; `+ csg`
-(Scene ▸ Make CSG, `w c`) makes it the left side of a new CSG, a difference whose right side is
+`+ group` (Scene ▸ Group, Cmd-G) puts the selected shape in a new group, in its place; `+ csg`
+(Scene ▸ Make CSG, Cmd-Option-G) makes it the left side of a new CSG, a difference whose right side is
 the sphere `+ sphere` makes. The new group or CSG has no transform, so nothing moves until you
 edit it; it is selected and unfolded. Any shape can be wrapped, a group, a CSG or a shape inside
 one included; a wrap is one undo step. A die, say: `+ cube`, `+ csg`, scale the sphere to
@@ -263,8 +259,8 @@ sphere a small pip on a face.
 Cmd-Z takes back the last change to the scene and Cmd-Shift-Z puts it back; the status line
 names the step (`undid: delete sphere`). One step is:
 
-- everything typed into one box, from entering it to leaving it (`c` and the typing after it
-  included), `x` on a shaded box, a click on `closed`;
+- everything typed into one box, from entering it to leaving it (the character that started it
+  included), ⌫ on a shaded box, a click on `closed`;
 - adding or deleting an item;
 - a whole run of following the viewer (Keep ends it), and unticking follow.
 
